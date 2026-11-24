@@ -31,8 +31,18 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
   const [campaignOptions, setCampaignOptions] = useState<{ label: string; value: string | number }[]>([]);
   const [selectedCampaign, setSelectedCampaign] = useState<string | number>('');
   const [campaignSearchQuery, setCampaignSearchQuery] = useState('');
+  const [debouncedCampaignSearch, setDebouncedCampaignSearch] = useState('');
 
   const [dashboardData, setDashboardData] = useState<any>(null);
+
+  // Debounce input pencarian campaign (350ms)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedCampaignSearch(campaignSearchQuery);
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [campaignSearchQuery]);
 
   // Helper untuk format rupiah
   const formatRupiah = (amount: number) => {
@@ -101,7 +111,7 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
   }, [activeCategory, selectedCampaign]);
 
   const filteredCampaigns = campaignOptions.filter((opt: any) =>
-    opt.label.toLowerCase().includes(campaignSearchQuery.toLowerCase())
+    opt.label.toLowerCase().includes(debouncedCampaignSearch.trim().toLowerCase())
   );
 
   const selectedCampaignObj = campaignOptions.find((opt: any) => String(opt.value) === String(selectedCampaign));
@@ -143,8 +153,6 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
       total_tiket: visitorCount,
       revenue: formatRupiah(revValue),
       reservasi: item.total_reservasi || 0,
-      initials: (item.nama_kol || item.name || 'IN').split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase(),
-      avatarBg: ['bg-amber-100 text-amber-700', 'bg-blue-100 text-blue-700', 'bg-purple-100 text-purple-700', 'bg-rose-100 text-rose-700', 'bg-emerald-100 text-emerald-700'][index % 5]
     };
   });
 
@@ -299,58 +307,50 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
           <div className={`rounded-xl border shadow-sm overflow-hidden ${
             isDarkMode ? 'bg-[#1f2028] border-[#2e303a] text-white' : 'bg-white border-slate-200 text-slate-800'
           }`}>
-            <div className="p-3 border-b border-slate-100 dark:border-[#2e303a] flex items-center justify-between">
-              <div>
-                <h3 className="text-xs md:text-base font-bold flex items-center gap-2">
+            <div className="p-3 border-b border-slate-100 dark:border-[#2e303a] flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-xs sm:text-sm md:text-base font-bold flex items-center gap-2">
                   Top 5 KOL
                 </h3>
-                <p className="text-[10px] md:text-[11px] text-slate-400 mt-0.5">Berdasarkan reservasi & visitor tertinggi</p>
+                <p className="text-[10px] md:text-[11px] text-slate-400 mt-0.5 truncate">Berdasarkan reservasi & visitor tertinggi</p>
               </div>
               <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/40 flex items-center justify-center text-amber-500 shrink-0">
                 <Trophy className="w-3.5 h-3.5" />
               </div>
             </div>
 
-            <div className="w-full overflow-x-hidden">
-              <table className="w-full text-left border-collapse text-[11px] md:text-xs">
+            <div className="w-full overflow-x-auto">
+              <table className="w-full text-left border-collapse text-[10.5px] sm:text-[11px] md:text-xs">
                 <thead>
                   <tr className={`border-b text-[9px] md:text-[10px] uppercase font-semibold text-slate-400 ${
                     isDarkMode ? 'border-[#2e303a] bg-[#16171d]' : 'border-slate-100 bg-slate-50/70'
                   }`}>
-                    <th className="py-2.5 px-2 text-center w-7">No</th>
-                    <th className="py-2.5 px-2">Nama KOL</th>
-                    <th className="py-2.5 px-1 text-center w-10">Res</th>
-                    <th className="py-2.5 px-1 text-center w-10">Vis</th>
-                    <th className="py-2.5 px-2 text-right">Pendapatan</th>
+                    <th className="py-2.5 px-1.5 sm:px-2 text-center whitespace-nowrap">No</th>
+                    <th className="py-2.5 px-1.5 sm:px-2">Nama KOL</th>
+                    <th className="py-2.5 px-1 sm:px-1.5 text-center whitespace-nowrap">Res</th>
+                    <th className="py-2.5 px-1 sm:px-1.5 text-center whitespace-nowrap">Vis</th>
+                    <th className="py-2.5 px-2 sm:px-2.5 text-right whitespace-nowrap">Pendapatan</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-[#2e303a]">
                   {topKolData.length > 0 ? (
                     topKolData.map((item: any, idx: number) => (
                       <tr key={item.id} className="hover:bg-slate-50/60 dark:hover:bg-[#16171d]/60 transition">
-                        <td className="py-2 px-2 text-center font-bold">
+                        <td className="py-2 px-1.5 sm:px-2 text-center font-bold whitespace-nowrap">
                           <span className="w-4 h-4 md:w-5 md:h-5 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 inline-flex items-center justify-center text-[9px] md:text-[10px] border border-amber-200 dark:border-amber-900/50">
                             {idx + 1}
                           </span>
                         </td>
-                        <td className="py-2 px-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <div className={`w-6 h-6 rounded-lg font-bold flex items-center justify-center text-[10px] shrink-0 ${item.avatarBg}`}>
-                              {item.initials}
-                            </div>
-                            <div className="min-w-0">
-                              <h4 className="font-bold text-slate-800 dark:text-white truncate text-[11px]">{item.nama_kol}</h4>
-                              <p className="text-[9px] text-slate-400 truncate">@{item.username}</p>
-                            </div>
+                        <td className="py-2 px-1.5 sm:px-2">
+                          <div className="min-w-0">
+                            <h4 className="font-bold text-slate-800 dark:text-white truncate text-[10.5px] sm:text-[11px] max-w-28 sm:max-w-40 md:max-w-none">{item.nama_kol}</h4>
+                            <p className="text-[9px] text-slate-400 truncate max-w-28 sm:max-w-40 md:max-w-none">@{item.username}</p>
                           </div>
                         </td>
-                        <td className="py-2 px-1 text-center font-bold text-[10px] md:text-[11px]">{item.reservasi}</td>
-                        <td className="py-2 px-1 text-center font-medium text-[10px] md:text-[11px]">{item.total_tiket}</td>
-                        <td className="py-2 px-2 text-right font-bold text-emerald-600 dark:text-emerald-400 text-[9.5px] md:text-xs">
-                          <div className="leading-tight">
-                            <span className="block text-[8.5px] text-slate-400 md:hidden font-normal">Rp</span>
-                            {item.revenue.replace('Rp ', '')}
-                          </div>
+                        <td className="py-2 px-1 sm:px-1.5 text-center font-bold text-[10px] md:text-[11px] whitespace-nowrap tabular-nums">{item.reservasi}</td>
+                        <td className="py-2 px-1 sm:px-1.5 text-center font-medium text-[10px] md:text-[11px] whitespace-nowrap tabular-nums">{item.total_tiket}</td>
+                        <td className="py-2 px-2 sm:px-2.5 text-right font-bold text-emerald-600 dark:text-emerald-400 text-[10px] sm:text-[11px] md:text-xs whitespace-nowrap tabular-nums">
+                          {item.revenue}
                         </td>
                       </tr>
                     ))
@@ -370,58 +370,50 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
           <div className={`rounded-xl border shadow-sm overflow-hidden ${
             isDarkMode ? 'bg-[#1f2028] border-[#2e303a] text-white' : 'bg-white border-slate-200 text-slate-800'
           }`}>
-            <div className="p-3 border-b border-slate-100 dark:border-[#2e303a] flex items-center justify-between">
-              <div>
-                <h3 className="text-xs md:text-base font-bold flex items-center gap-2">
+            <div className="p-3 border-b border-slate-100 dark:border-[#2e303a] flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-xs sm:text-sm md:text-base font-bold flex items-center gap-2">
                   Top 5 City 
                 </h3>
-                <p className="text-[10px] md:text-[11px] text-slate-400 mt-0.5">Kota asal audiens & visitor KOL terbanyak</p>
+                <p className="text-[10px] md:text-[11px] text-slate-400 mt-0.5 truncate">Kota asal audiens & visitor KOL terbanyak</p>
               </div>
               <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 flex items-center justify-center text-emerald-500 shrink-0">
                 <MapPin className="w-3.5 h-3.5" />
               </div>
             </div>
 
-            <div className="w-full overflow-x-hidden">
-              <table className="w-full text-left border-collapse text-[11px] md:text-xs">
+            <div className="w-full overflow-x-auto">
+              <table className="w-full text-left border-collapse text-[10.5px] sm:text-[11px] md:text-xs">
                 <thead>
                   <tr className={`border-b text-[9px] md:text-[10px] uppercase font-semibold text-slate-400 ${
                     isDarkMode ? 'border-[#2e303a] bg-[#16171d]' : 'border-slate-100 bg-slate-50/70'
                   }`}>
-                    <th className="py-2.5 px-2 text-center w-7">No</th>
-                    <th className="py-2.5 px-2">Kota Asal</th>
-                    <th className="py-2.5 px-1 text-center w-10">KOL</th>
-                    <th className="py-2.5 px-1 text-center w-10">Vis</th>
-                    <th className="py-2.5 px-2 text-right">Total Tiket</th>
+                    <th className="py-2.5 px-1.5 sm:px-2 text-center whitespace-nowrap">No</th>
+                    <th className="py-2.5 px-1.5 sm:px-2">Kota Asal</th>
+                    <th className="py-2.5 px-1 sm:px-1.5 text-center whitespace-nowrap">KOL</th>
+                    <th className="py-2.5 px-1 sm:px-1.5 text-center whitespace-nowrap">Vis</th>
+                    <th className="py-2.5 px-2 sm:px-2.5 text-right whitespace-nowrap">Total Tiket</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-[#2e303a]">
                   {topCityList.length > 0 ? (
-                    topCityList.map((item: any) => (
-                      <tr key={item.city} className="hover:bg-slate-50/60 dark:hover:bg-[#16171d]/60 transition">
-                        <td className="py-2 px-2 text-center font-bold">
+                    topCityList.map((item: any, idx: number) => (
+                      <tr key={`${item.city}-${idx}`} className="hover:bg-slate-50/60 dark:hover:bg-[#16171d]/60 transition">
+                        <td className="py-2 px-1.5 sm:px-2 text-center font-bold whitespace-nowrap">
                           <span className="w-4 h-4 md:w-5 md:h-5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center text-[9px] md:text-[10px] border border-emerald-200 dark:border-emerald-900/50">
                             {item.rank}
                           </span>
                         </td>
-                        <td className="py-2 px-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <div className="w-6 h-6 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 font-bold flex items-center justify-center text-[10px] shrink-0">
-                              <MapPin className="w-3 h-3" />
-                            </div>
-                            <div className="min-w-0">
-                              <h4 className="font-bold text-slate-800 dark:text-white truncate text-[11px]">{item.city}</h4>
-                              <p className="text-[9px] text-slate-400 truncate">{item.province}</p>
-                            </div>
+                        <td className="py-2 px-1.5 sm:px-2">
+                          <div className="min-w-0">
+                            <h4 className="font-bold text-slate-800 dark:text-white truncate text-[10.5px] sm:text-[11px] max-w-28 sm:max-w-40 md:max-w-none">{item.city}</h4>
+                            <p className="text-[9px] text-slate-400 truncate max-w-28 sm:max-w-40 md:max-w-none">{item.province}</p>
                           </div>
                         </td>
-                        <td className="py-2 px-1 text-center font-bold text-[10px] md:text-[11px]">{item.kol}</td>
-                        <td className="py-2 px-1 text-center font-medium text-[10px] md:text-[11px]">{item.visitor}</td>
-                        <td className="py-2 px-2 text-right font-bold text-emerald-600 dark:text-emerald-400 text-[9.5px] md:text-xs">
-                          <div className="leading-tight">
-                            <span className="block text-[8.5px] text-slate-400 md:hidden font-normal">Rp</span>
-                            {item.revenue.replace('Rp ', '')}
-                          </div>
+                        <td className="py-2 px-1 sm:px-1.5 text-center font-bold text-[10px] md:text-[11px] whitespace-nowrap tabular-nums">{item.kol}</td>
+                        <td className="py-2 px-1 sm:px-1.5 text-center font-medium text-[10px] md:text-[11px] whitespace-nowrap tabular-nums">{item.visitor}</td>
+                        <td className="py-2 px-2 sm:px-2.5 text-right font-bold text-emerald-600 dark:text-emerald-400 text-[10px] sm:text-[11px] md:text-xs whitespace-nowrap tabular-nums">
+                          {item.revenue}
                         </td>
                       </tr>
                     ))

@@ -16,6 +16,7 @@ import {
   Save,
   AlertCircle,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { DatePicker } from './ui/date-picker';
 import {
   Alert,
@@ -26,7 +27,7 @@ import {
 export interface FieldConfig {
   name: string;
   label: string;
-  type?: 'text' | 'select' | 'date' | 'number-only' | 'textarea';
+  type?: 'text' | 'select' | 'date' | 'number-only' | 'textarea' | 'switch';
   options?: any[];
   placeholder?: string;
   required?: boolean;
@@ -52,7 +53,17 @@ interface FormModalProps {
   titleEdit?: string;
   fields: FieldConfig[];
   isDarkMode?: boolean;
-  customFooterButtons?: React.ReactNode; // <-- Tambahan props untuk tombol aksi tambahan
+  customFooterButtons?: React.ReactNode;
+}
+
+function isTruthyStatus(val: any): boolean {
+  return (
+    val === 1 ||
+    val === '1' ||
+    val === true ||
+    String(val || '').toLowerCase().trim() === 'active' ||
+    String(val || '').toLowerCase().trim() === 'aktif'
+  );
 }
 
 /* =========================================================
@@ -65,16 +76,24 @@ function SearchableSelect({
   onChange,
   placeholder = 'Pilih opsi...',
   isDarkMode = false,
+  disabled = false,
 }: {
   options: any[];
   value: any;
   onChange: (val: any) => void;
   placeholder?: string;
   isDarkMode?: boolean;
+  disabled?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (disabled) {
+      setIsOpen(false);
+    }
+  }, [disabled]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -199,11 +218,17 @@ function SearchableSelect({
       ref={dropdownRef}
     >
       <div
-        onClick={() => setIsOpen(!isOpen)}
-        className={`w-full h-11 px-3.5 rounded-lg border flex items-center justify-between cursor-pointer transition uppercase ${
-          isDarkMode
-            ? 'bg-[#16171d] border-[#2e303a] text-white'
-            : 'bg-white border-slate-200 text-slate-800 shadow-2xs'
+        onClick={() => {
+          if (!disabled) setIsOpen(!isOpen);
+        }}
+        className={`w-full h-10 px-3.5 rounded-lg border flex items-center justify-between transition uppercase ${
+          disabled
+            ? isDarkMode
+              ? 'bg-[#121318] border-[#262832] text-slate-500 cursor-not-allowed opacity-70'
+              : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-80'
+            : isDarkMode
+            ? 'bg-[#16171d] border-[#2e303a] text-white cursor-pointer'
+            : 'bg-white border-slate-200 text-slate-800 shadow-2xs cursor-pointer'
         }`}
       >
         <span
@@ -225,7 +250,7 @@ function SearchableSelect({
         />
       </div>
 
-      {isOpen && (
+      {isOpen && !disabled && (
         <div
           className={`absolute left-0 right-0 top-full mt-1.5 rounded-lg border shadow-xl z-50 overflow-hidden backdrop-blur-md ${
             isDarkMode
@@ -319,16 +344,21 @@ export default function FormModal({
   titleEdit = 'Edit Data',
   fields,
   isDarkMode = false,
-  customFooterButtons, // <-- Menerima tombol tambahan
+  customFooterButtons,
 }: FormModalProps) {
   const [formData, setFormData] = useState<Record<string, any>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
+  const prevIsOpenRef = useRef(false);
   const isEditMode = Boolean(initialData);
 
   useEffect(() => {
+    const justOpened = isOpen && !prevIsOpenRef.current;
+    prevIsOpenRef.current = isOpen;
+
     if (!isOpen) return;
+    if (!justOpened && !initialData) return;
 
     setValidationError(null);
 
@@ -342,6 +372,8 @@ export default function FormModal({
           initialValues[field.name] = field.defaultValue;
         } else if (field.value !== undefined) {
           initialValues[field.name] = field.value;
+        } else if (field.type === 'switch') {
+          initialValues[field.name] = 1;
         } else {
           initialValues[field.name] = '';
         }
@@ -349,7 +381,7 @@ export default function FormModal({
 
       setFormData(initialValues);
     }
-  }, [isOpen]);
+  }, [isOpen, initialData]);
 
   const updateFormValue = (fieldName: string, value: any) => {
     setFormData((prev) => ({
@@ -359,6 +391,7 @@ export default function FormModal({
   };
 
   const handleChange = (field: FieldConfig, value: any) => {
+    if (field.disabled) return;
     setValidationError(null);
     let newValue = value;
 
@@ -387,17 +420,44 @@ export default function FormModal({
     e.preventDefault();
     setValidationError(null);
 
+    // Validasi seluruh field wajib (required: true)
+    const hasEmptyRequired = fields.some((field) => {
+      if (!field.required || field.disabled) return false;
+      const val = formData[field.name];
+      return val === undefined || val === null || String(val).trim() === '';
+    });
+
+    if (hasEmptyRequired) {
+      toast.error('Gagal menyimpan data', {
+        description: 'Semua field formulir wajib diisi dengan lengkap.',
+      });
+      return;
+    }
+
     try {
       setIsSubmitting(true);
       await onSubmitSuccess(formData);
       setIsSubmitting(false);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Gagal menyimpan form:', error);
+      toast.error('Gagal menyimpan data', {
+        description:
+          error?.response?.data?.message ||
+          'Terjadi kesalahan saat memproses formulir.',
+      });
       setIsSubmitting(false);
     }
   };
 
   const isSimpleForm = fields.length <= 2;
+
+  const disabledInputClass = isDarkMode
+    ? 'bg-[#121318] border-[#262832] text-slate-500 cursor-not-allowed opacity-70'
+    : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-80';
+
+  const activeInputClass = isDarkMode
+    ? 'bg-[#16171d] border-[#2e303a] text-white'
+    : 'bg-white border-slate-200 text-slate-800';
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
@@ -407,21 +467,26 @@ export default function FormModal({
           maxWidth: isSimpleForm ? '540px' : '980px',
           backgroundColor: isDarkMode ? '#1f2028' : '#ffffff',
         }}
-        className={`rounded-xl border-0 p-0 shadow-2xl flex flex-col max-h-[92vh] sm:max-h-none overflow-visible ${
+        className={`rounded-xl border-0 p-0 shadow-2xl flex flex-col max-h-[90vh] overflow-hidden ${
           isDarkMode
             ? 'dark bg-[#1f2028] text-white'
             : 'bg-white text-slate-800'
         }`}
       >
-        <div className="p-5 px-6 flex items-center justify-between border-b border-slate-200 dark:border-[#2e303a] shrink-0">
+        <div className="px-6 py-4 flex items-center justify-between border-b border-slate-200 dark:border-[#2e303a] shrink-0">
           <div className="flex items-center gap-3.5">
-            {/* Ikon dinamis: Pencil (amber) jika Edit, Plus (emerald) jika Create */}
-            <div className={`w-10 h-10 rounded-lg flex items-center justify-center font-bold border ${
-              isEditMode 
-                ? 'bg-amber-500/10 text-amber-600 border-amber-500/20 dark:text-amber-400' 
-                : 'bg-emerald-600/10 text-emerald-600 border-emerald-600/20'
-            }`}>
-              {isEditMode ? <Pencil className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
+            <div
+              className={`w-10 h-10 rounded-lg flex items-center justify-center font-bold border ${
+                isEditMode
+                  ? 'bg-amber-500/10 text-amber-600 border-amber-500/20 dark:text-amber-400'
+                  : 'bg-emerald-600/10 text-emerald-600 border-emerald-600/20'
+              }`}
+            >
+              {isEditMode ? (
+                <Pencil className="w-5 h-5" />
+              ) : (
+                <Plus className="w-5 h-5" />
+              )}
             </div>
 
             <DialogHeader className="space-y-0.5 text-left">
@@ -438,10 +503,11 @@ export default function FormModal({
         </div>
 
         <form
+          noValidate
           onSubmit={handleSubmit}
-          className="flex flex-col flex-1 overflow-visible"
+          className="flex flex-col flex-1 min-h-0 overflow-hidden"
         >
-          <div className="p-6 space-y-4 max-h-[65vh] sm:max-h-none overflow-y-auto sm:overflow-visible flex-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-slate-300 dark:[&::-webkit-scrollbar-thumb]:bg-slate-700">
+          <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-slate-300 dark:[&::-webkit-scrollbar-thumb]:bg-slate-700">
             {validationError && (
               <Alert
                 variant="destructive"
@@ -458,7 +524,7 @@ export default function FormModal({
             )}
 
             <div
-              className={`px-6 py-6 rounded-lg border overflow-visible ${
+              className={`px-5 py-4 sm:px-6 sm:py-5 rounded-lg border ${
                 isDarkMode
                   ? 'bg-[#16171d]/60 border-[#2e303a]'
                   : 'bg-white border-slate-200 shadow-sm'
@@ -468,17 +534,73 @@ export default function FormModal({
                 className={`grid ${
                   isSimpleForm
                     ? 'grid-cols-1 gap-y-3'
-                    : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-x-5 gap-y-5'
-                } overflow-visible`}
+                    : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-x-5 gap-y-3.5'
+                }`}
               >
                 {fields.map((field) => {
                   const isTextarea = field.type === 'textarea';
-                  const fieldValue = formData[field.name] !== undefined && formData[field.name] !== null ? formData[field.name] : '';
+                  const isSwitch = field.type === 'switch';
+                  const isDisabled = Boolean(field.disabled);
+                  const fieldValue =
+                    formData[field.name] !== undefined &&
+                    formData[field.name] !== null
+                      ? formData[field.name]
+                      : '';
+
+                  if (isSwitch) {
+                    const checked = isTruthyStatus(fieldValue);
+
+                    return (
+                      <div
+                        key={field.name}
+                        className="space-y-1 relative"
+                      >
+                        <label className="block text-sm font-bold text-slate-700 dark:text-slate-300">
+                          {field.label}
+                          {field.required && (
+                            <span className="text-rose-500 ml-0.5">*</span>
+                          )}
+                        </label>
+
+                        <div
+                          className={`h-10 px-3.5 rounded-lg border flex items-center justify-between ${
+                            isDisabled
+                              ? disabledInputClass
+                              : activeInputClass
+                          }`}
+                        >
+                          <span className="text-sm font-semibold">
+                            {checked ? 'Aktif' : 'Nonaktif'}
+                          </span>
+
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={checked}
+                            disabled={isDisabled}
+                            onClick={() =>
+                              handleChange(field, checked ? 0 : 1)
+                            }
+                            style={{
+                              backgroundColor: checked ? '#0d8a6a' : '#e11d48',
+                            }}
+                            className="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            <span
+                              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ${
+                                checked ? 'translate-x-5' : 'translate-x-0'
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
 
                   return (
                     <div
                       key={field.name}
-                      className={`space-y-1.5 relative overflow-visible ${
+                      className={`space-y-1 relative ${
                         isTextarea ? 'lg:col-span-2' : ''
                       }`}
                     >
@@ -490,16 +612,24 @@ export default function FormModal({
                       </label>
 
                       {field.type === 'date' ? (
-                        <DatePicker
-                          value={fieldValue}
-                          onChange={(dateString) =>
-                            handleChange(field, dateString)
+                        <div
+                          className={
+                            isDisabled
+                              ? 'pointer-events-none opacity-65 select-none rounded-lg'
+                              : ''
                           }
-                          placeholder={
-                            field.placeholder || 'DD MM YYYY'
-                          }
-                          isDarkMode={isDarkMode}
-                        />
+                        >
+                          <DatePicker
+                            value={fieldValue}
+                            onChange={(dateString) =>
+                              handleChange(field, dateString)
+                            }
+                            placeholder={
+                              field.placeholder || 'DD MM YYYY'
+                            }
+                            isDarkMode={isDarkMode}
+                          />
+                        </div>
                       ) : field.type === 'select' ? (
                         <SearchableSelect
                           options={field.options || []}
@@ -507,13 +637,18 @@ export default function FormModal({
                           onChange={(val) =>
                             handleChange(field, val)
                           }
-                          placeholder={field.placeholder || `Pilih ${field.label}`}
+                          placeholder={
+                            field.placeholder || `Pilih ${field.label}`
+                          }
                           isDarkMode={isDarkMode}
+                          disabled={isDisabled}
                         />
                       ) : isTextarea ? (
                         <textarea
                           rows={3}
                           required={field.required}
+                          disabled={isDisabled}
+                          readOnly={isDisabled}
                           value={fieldValue}
                           onChange={(e) =>
                             handleChange(field, e.target.value)
@@ -523,9 +658,9 @@ export default function FormModal({
                             `Masukkan ${field.label}`
                           }
                           className={`w-full p-3 rounded-lg border text-sm outline-none transition resize-none font-medium ${
-                            isDarkMode
-                              ? 'bg-[#16171d] border-[#2e303a] text-white'
-                              : 'bg-white border-slate-200 text-slate-800'
+                            isDisabled
+                              ? disabledInputClass
+                              : activeInputClass
                           }`}
                         />
                       ) : (
@@ -538,6 +673,8 @@ export default function FormModal({
                               : 'text'
                           }
                           required={field.required}
+                          disabled={isDisabled}
+                          readOnly={isDisabled}
                           maxLength={field.maxLength || 525}
                           value={fieldValue}
                           onChange={(e) =>
@@ -547,10 +684,10 @@ export default function FormModal({
                             field.placeholder ||
                             `Masukkan ${field.label}`
                           }
-                          className={`w-full h-11 px-3.5 rounded-lg border text-sm outline-none transition font-medium ${
-                            isDarkMode
-                              ? 'bg-[#16171d] border-[#2e303a] text-white'
-                              : 'bg-white border-slate-200 text-slate-800'
+                          className={`w-full h-10 px-3.5 rounded-lg border text-sm outline-none transition font-medium ${
+                            isDisabled
+                              ? disabledInputClass
+                              : activeInputClass
                           }`}
                         />
                       )}
@@ -567,10 +704,7 @@ export default function FormModal({
             }}
             className="p-4 px-6 border-t border-slate-200 dark:border-[#2e303a] flex items-center justify-between gap-3 shrink-0 rounded-b-xl"
           >
-            {/* Tempat tombol aksi tambahan (Detail & Regenerate) */}
-            <div>
-              {customFooterButtons}
-            </div>
+            <div>{customFooterButtons}</div>
 
             <div className="flex items-center gap-3">
               <Button

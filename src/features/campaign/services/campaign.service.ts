@@ -19,12 +19,12 @@ export const campaignService = {
     return response.data.data || response.data;
   },
 
-  async createCampaign(data: { campaign_name: string; status?: number | string }): Promise<CampaignItem> {
+  async createCampaign(data: { campaign_name: string; discount?: number; status?: number | string }): Promise<CampaignItem> {
     const response = await api.post('/campaigns', data);
     return response.data.data || response.data;
   },
 
-  async updateCampaign(id: number | string, data: { campaign_name?: string; status?: number | string }): Promise<CampaignItem> {
+  async updateCampaign(id: number | string, data: { campaign_name?: string; discount?: number; status?: number | string }): Promise<CampaignItem> {
     const response = await api.put(`/campaigns/${id}`, data);
     return response.data.data || response.data;
   },

@@ -1,17 +1,14 @@
-import { useState, useMemo, useEffect } from 'react';
-import { Plus, FileSpreadsheet, Filter, Search, Edit2, Ticket, RefreshCw, Calendar, Eye } from 'lucide-react';
+import { useState, useMemo, useEffect, useRef } from 'react';
+import { Plus, FileSpreadsheet, Filter, Search, Edit2, Ticket, RefreshCw, Calendar, Eye, X, RotateCcw, ChevronLeft, ChevronRight, ChevronDown, Check } from 'lucide-react';
 import { PiUsers } from 'react-icons/pi';
 import * as XLSX from 'xlsx';
 import { toast } from 'sonner';
-import Swal from 'sweetalert2';
 
 import ReusableTable from '../../../components/ReusableTable';
-import FilterDropdown from '../../../components/FilterDropdown';
 import { PageHeader } from '../../../components/ui/PageHeader'; 
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog'; 
 import { kolService } from '../services/kol.service';
 import { campaignService } from '../../campaign/services/campaign.service';
-import { Switch } from '../../../components/ui/switch';
 import { 
   Card, 
   CardContent, 
@@ -35,8 +32,26 @@ interface KolPageProps {
   isDarkMode?: boolean;
   isModalOpen?: boolean;                     
   setIsModalOpen?: (open: boolean) => void;  
-  onOpenDetailModal?: (username: string) => void; // 💡 Ditambahkan agar sesuai dengan App.tsx
+  onOpenDetailModal?: (username: string) => void;
 }
+
+const MONTH_NAMES = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+];
+const DAY_NAMES = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
+const STATUS_OPTIONS = [
+  { label: 'Semua Status', value: 'Semua' },
+  { label: 'Active', value: 'ACTIVE' },
+  { label: 'Non Active', value: 'NON-ACTIVE' },
+];
+
+const formatDisplayDate = (isoDate: string) => {
+  if (!isoDate) return '';
+  const [y, m, d] = isoDate.split('-');
+  return `${d}-${m}-${y}`;
+};
 
 export default function KolPage({ 
   isDarkMode = false, 
@@ -53,12 +68,15 @@ export default function KolPage({
   const isModalOpen = externalIsModalOpen !== undefined ? externalIsModalOpen : internalIsModalOpen;
   const setIsModalOpen = externalSetIsModalOpen || setInternalIsModalOpen;
 
+  // Filter State
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState('ACTIVE');
-  const [startDateFilter, setStartDateFilter] = useState('');
-  const [endDateFilter, setEndDateFilter] = useState('');
+  const [isStatusDropdownOpen, setIsStatusDropdownOpen] = useState(false);
+  const [dateFilter, setDateFilter] = useState('');
+  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+  const [viewMonth, setViewMonth] = useState<Date>(() => new Date());
+  const filterDropdownRef = useRef<HTMLDivElement | null>(null);
 
-  const [statusItem, setStatusItem] = useState<Kol | null>(null);
   const [regenerateItem, setRegenerateItem] = useState<Kol | null>(null);
 
   const [pendingFormData, setPendingFormData] = useState<Record<string, any> | null>(null);
@@ -99,6 +117,38 @@ export default function KolPage({
     return `${year}-${month}-${day}`;
   };
 
+  // Tutup popover filter saat klik di luar
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        isFilterOpen &&
+        filterDropdownRef.current &&
+        !filterDropdownRef.current.contains(event.target as Node)
+      ) {
+        setIsCalendarOpen(false);
+        setIsStatusDropdownOpen(false);
+        setIsFilterOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isFilterOpen]);
+
+  const handleSingleDateClick = (dayNumber: number) => {
+    const clickedIso = getFormattedDate(
+      new Date(viewMonth.getFullYear(), viewMonth.getMonth(), dayNumber)
+    );
+    setDateFilter(clickedIso);
+    setIsCalendarOpen(false);
+  };
+
+  const handleResetFilters = () => {
+    setStatusFilter('ACTIVE');
+    setDateFilter('');
+    setIsCalendarOpen(false);
+    setIsStatusDropdownOpen(false);
+  };
+
   const defaultStartDate = useMemo(() => getFormattedDate(new Date()), []);
   const defaultEndDate = useMemo(() => {
     const d = new Date();
@@ -109,6 +159,16 @@ export default function KolPage({
     }
     return getFormattedDate(d);
   }, []);
+
+  const isKolActive = (rawStatus: unknown) => {
+    return (
+      rawStatus === 1 ||
+      rawStatus === '1' ||
+      rawStatus === true ||
+      String(rawStatus || '').toLowerCase().trim() === 'active' ||
+      String(rawStatus || '').toLowerCase().trim() === 'aktif'
+    );
+  };
 
   // Fetch Provinsi
   useEffect(() => {
@@ -189,52 +249,37 @@ export default function KolPage({
   }, [inputValue]);
 
   useEffect(() => {
-    refetch({ search: debouncedSearch, status: statusFilter, startDate: startDateFilter, endDate: endDateFilter });
-  }, [debouncedSearch, statusFilter, startDateFilter, endDateFilter, refetch]);
+    refetch({ search: debouncedSearch, status: statusFilter });
+  }, [debouncedSearch, statusFilter, refetch]);
 
-  const filteredData = kols;
+  // Filter tanggal berdasarkan rentang aktif campaign (start_date <= dateFilter <= end_date)
+  const filteredData = useMemo(() => {
+    if (!dateFilter) return kols;
 
-  const handleToggleStatusKol = (item: Kol) => setStatusItem(item);
+    return kols.filter((item) => {
+      const start = item.campaign_start_date ? String(item.campaign_start_date).split('T')[0] : '';
+      const end = item.campaign_end_date ? String(item.campaign_end_date).split('T')[0] : '';
 
-  const handleConfirmToggleStatus = async () => {
-    if (!statusItem) return;
-    const targetId = statusItem.id || statusItem.uid;
-    if (!targetId) return;
-
-    const rawStatus = statusItem.status;
-    const isCurrentlyActive = rawStatus === 1 || rawStatus === '1' || String(rawStatus).toLowerCase() === 'active' || String(rawStatus).toLowerCase() === 'aktif';
-    const newStatusValue = isCurrentlyActive ? 0 : 1;
-
-    try {
-      const response = await kolService.updateKol(targetId as string | number, { status: newStatusValue });
-      await refetch({ search: debouncedSearch, status: statusFilter, startDate: startDateFilter, endDate: endDateFilter });
-      setStatusItem(null);
-      
-      const successMessage = (response as any)?.message || 'Status berhasil diubah.';
-
-      Swal.fire({
-        title: 'Berhasil!',
-        text: successMessage,
-        icon: 'success',
-        timer: 1500,
-        showConfirmButton: false
-      });
-    } catch (error: any) {
-      console.error('Gagal mengubah status KOL:', error);
-      setStatusItem(null);
-
-      const errorMessage = error.response?.data?.message || 'Terjadi kesalahan saat mengubah status.';
-
-      Swal.fire({
-        title: 'Gagal!',
-        text: errorMessage,
-        icon: 'error',
-        confirmButtonText: 'OK'
-      });
-    }
-  };
+      if (start && end) {
+        return dateFilter >= start && dateFilter <= end;
+      }
+      if (start) {
+        return dateFilter === start;
+      }
+      if (end) {
+        return dateFilter === end;
+      }
+      return false;
+    });
+  }, [kols, dateFilter]);
 
   const handleOpenRegenerateModal = (item: Kol) => {
+    setSelectedKolToEdit(null);
+    setIsModalOpen(false);
+    const prov = item.province_name || item.provinsi;
+    if (prov) {
+      fetchCitiesByProvinceName(prov);
+    }
     setRegenerateItem(item);
   };
 
@@ -247,7 +292,7 @@ export default function KolPage({
 
       const formatDate = (val: any) => val ? (String(val).includes('T') ? String(val).split('T')[0] : String(val).slice(0, 10)) : undefined;
 
-      const rawType = formData.type || formData.tipe_kol || 'Reguler';
+      const rawType = formData.type || formData.tipe_kol || regenerateItem.type || regenerateItem.tipe_kol || 'Reguler';
       const resolvedType = typeof rawType === 'object' && rawType !== null ? (rawType.value || rawType.label || 'Reguler') : String(rawType);
 
       const generateNewReferralCode = (oldCode?: string) => {
@@ -256,15 +301,21 @@ export default function KolPage({
         return `${cleanOld}-${randomSuffix}`;
       };
 
+      const resolvedName = regenerateItem.name || regenerateItem.nama_kol || formData.name || '';
+      const resolvedUsername = String(regenerateItem.username || formData.username || '');
+      const resolvedWhatsapp = String(regenerateItem.whatsapp || formData.whatsapp || '').replace(/\D/g, '');
+      const resolvedProvince = String(regenerateItem.province_name || regenerateItem.provinsi || formData.province_name || formData.provinsi || '');
+      const resolvedCity = String(regenerateItem.city_name || regenerateItem.kota_asal || formData.city_name || formData.kota_asal || '');
+
       const newPayload = {
-        name: formData.name || regenerateItem.name,
-        nama_kol: formData.name || regenerateItem.name,
-        username: String(formData.username || regenerateItem.username || ''),
-        whatsapp: String(formData.whatsapp || regenerateItem.whatsapp || '').replace(/\D/g, ''),
-        province_name: String(formData.province_name || formData.provinsi || regenerateItem.province_name || ''),
-        provinsi: String(formData.province_name || formData.provinsi || regenerateItem.province_name || ''),
-        city_name: String(formData.city_name || formData.kota_asal || regenerateItem.city_name || ''),
-        kota_asal: String(formData.city_name || formData.kota_asal || regenerateItem.city_name || ''),
+        name: resolvedName,
+        nama_kol: resolvedName,
+        username: resolvedUsername,
+        whatsapp: resolvedWhatsapp,
+        province_name: resolvedProvince,
+        provinsi: resolvedProvince,
+        city_name: resolvedCity,
+        kota_asal: resolvedCity,
         type: resolvedType,
         campaign_start_date: formatDate(formData.campaign_start_date),
         campaign_end_date: formatDate(formData.campaign_end_date),
@@ -274,16 +325,16 @@ export default function KolPage({
 
       await kolService.createKol(newPayload);
 
-      toast.success('Berhasil!', {
+      toast.success('Berhasil regenerate data', {
         description: `Campaign KOL ${newPayload.name} berhasil diregenerate dengan periode baru.`
       });
 
       setRegenerateItem(null);
-      await refetch({ search: debouncedSearch, status: statusFilter, startDate: startDateFilter, endDate: endDateFilter });
+      await refetch({ search: debouncedSearch, status: statusFilter });
     } catch (error: any) {
       console.error('Gagal meregenerate KOL:', error);
       const errorMsg = error.response?.data?.message || 'Terjadi kesalahan saat meregenerate data.';
-      toast.error('Gagal Regenerasi', { description: errorMsg });
+      toast.error('Gagal regenerate data', { description: errorMsg });
     }
   };
 
@@ -305,6 +356,13 @@ export default function KolPage({
       const rawType = pendingFormData.type || pendingFormData.tipe_kol || 'Reguler';
       const resolvedType = typeof rawType === 'object' && rawType !== null ? (rawType.value || rawType.label || 'Reguler') : String(rawType);
 
+      const resolvedStatus =
+        pendingFormData.status !== undefined
+          ? (isKolActive(pendingFormData.status) ? 1 : 0)
+          : selectedKolToEdit
+            ? (isKolActive(selectedKolToEdit.status) ? 1 : 0)
+            : 1;
+
       const payload: any = {
         name: resolvedName,
         nama_kol: resolvedName,
@@ -317,10 +375,11 @@ export default function KolPage({
         type: resolvedType,
         campaign_start_date: formatDate(pendingFormData.campaign_start_date),
         campaign_end_date: formatDate(pendingFormData.campaign_end_date),
-        status: selectedKolToEdit ? (selectedKolToEdit.status ?? 1) : 1 
+        status: resolvedStatus,
       };
 
       let response;
+      const isEditing = Boolean(selectedKolToEdit);
       if (selectedKolToEdit) {
         const targetId = selectedKolToEdit.id || selectedKolToEdit.uid;
         response = await kolService.updateKol(targetId as string | number, payload);
@@ -328,17 +387,26 @@ export default function KolPage({
         response = await kolService.createKol(payload);
       }
 
-      const successMessage = (response as any)?.message || 'Data berhasil disimpan.';
+      const successMessage =
+        (response as any)?.message ||
+        (isEditing
+          ? `Data KOL ${resolvedName} berhasil diperbarui.`
+          : `KOL ${resolvedName} berhasil ditambahkan.`);
 
-      Swal.fire({
-        title: 'Berhasil!',
-        text: successMessage,
-        icon: 'success',
-        timer: 1500,
-        showConfirmButton: false
-      });
+      let nextFilter = statusFilter;
+      if (isEditing && resolvedStatus === 0 && statusFilter === 'ACTIVE') {
+        nextFilter = 'Semua';
+        setStatusFilter('Semua');
+      }
 
-      await refetch({ search: debouncedSearch, status: statusFilter, startDate: startDateFilter, endDate: endDateFilter });
+      toast.success(
+        isEditing ? 'Berhasil memperbarui data' : 'Berhasil menyimpan data',
+        {
+          description: successMessage,
+        }
+      );
+
+      await refetch({ search: debouncedSearch, status: nextFilter });
       
       setSelectedKolToEdit(null);
       setPendingFormData(null);
@@ -347,7 +415,7 @@ export default function KolPage({
       
       const errorMessage = error.response?.data?.message || 'Terjadi kesalahan pada server.';
 
-      toast.error('KOL gagal disimpan', { 
+      toast.error('Gagal menyimpan data', { 
         description: errorMessage 
       });
 
@@ -369,8 +437,8 @@ export default function KolPage({
       const checkRes = await kolService.checkExportData({
         search: debouncedSearch,
         status: statusFilter,
-        startDate: startDateFilter,
-        endDate: endDateFilter,
+        startDate: dateFilter,
+        endDate: dateFilter,
         columns: activeColumnsList,
       } as any);
 
@@ -387,7 +455,7 @@ export default function KolPage({
           if (columnVisibility['type']) rowObj['Tipe Campaign'] = item.type || item.tipe_kol || '';
           if (columnVisibility['campaign_start_date']) rowObj['Campaign Start Date'] = item.campaign_start_date ? String(item.campaign_start_date).split('T')[0] : '-';
           if (columnVisibility['campaign_end_date']) rowObj['Campaign End Date'] = item.campaign_end_date ? String(item.campaign_end_date).split('T')[0] : '-';
-          if (columnVisibility['status']) rowObj['Status'] = item.status;
+          if (columnVisibility['status']) rowObj['Status'] = isKolActive(item.status) ? 'Aktif' : 'Nonaktif';
 
           return rowObj;
         });
@@ -404,6 +472,22 @@ export default function KolPage({
     } finally {
       setIsExporting(false);
     }
+  };
+
+  const renderStatusBadge = (rawStatus: unknown) => {
+    const active = isKolActive(rawStatus);
+    return (
+      <span
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border whitespace-nowrap ${
+          active
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-400 dark:border-emerald-800'
+            : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-400 dark:border-rose-800'
+        }`}
+      >
+        <span className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+        {active ? 'Aktif' : 'Nonaktif'}
+      </span>
+    );
   };
 
   const columns = [
@@ -470,20 +554,7 @@ export default function KolPage({
     { 
       accessorKey: 'status', 
       header: () => <div className="text-center">Status</div>, 
-      cell: ({ row }: any) => {
-        const status = row.original.status;
-        const isActive = status === 1 || status === '1' || String(status).toLowerCase() === 'active' || String(status).toLowerCase() === 'aktif';
-        return (
-          <div className="flex items-center justify-center">
-            <Switch
-              checked={isActive}
-              onCheckedChange={() => handleToggleStatusKol(row.original)}
-              style={{ backgroundColor: isActive ? '#0d8a6a' : '#e11d48' }}
-              className="cursor-pointer shadow-2xs transition-colors"
-            />
-          </div>
-        );
-      },
+      cell: ({ row }: any) => <div className="flex items-center justify-center">{renderStatusBadge(row.original.status)}</div>,
       label: 'Status'
     },
     {
@@ -499,8 +570,6 @@ export default function KolPage({
                 </div>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className={`w-44 ${isDarkMode ? 'bg-[#1f2028] border-[#2e303a] text-white' : 'bg-white border-slate-200'}`}>
-                
-                {/* TOMBOL DETAIL & LOG HISTORY MENGGUNAKAN GLOBAL PROP onOpenDetailModal */}
                 <DropdownMenuItem 
                   onClick={() => {
                     if (onOpenDetailModal) {
@@ -543,9 +612,18 @@ export default function KolPage({
     }
   ];
 
+  // Variabel pembantu kalender
+  const calYear = viewMonth.getFullYear();
+  const calMonth = viewMonth.getMonth();
+  const firstDayOfMonth = new Date(calYear, calMonth, 1).getDay();
+  const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+
+  const selectedStatusLabel =
+    STATUS_OPTIONS.find((opt) => opt.value === statusFilter)?.label || 'Semua Status';
+
   return (
-    <div className="space-y-6 pb-24 md:pb-6 relative z-10 overflow-x-hidden text-sm">
-      <div className={`w-full rounded-t-2xl shadow-sm border overflow-hidden transition-colors duration-300 ${isDarkMode ? 'bg-[#1f2028] border-[#2e303a] text-white' : 'bg-white border-slate-200 text-slate-800'}`}>
+    <div className="space-y-6 pb-24 md:pb-6 relative z-10 text-sm">
+      <div className={`w-full rounded-t-2xl shadow-sm border overflow-visible transition-colors duration-300 ${isDarkMode ? 'bg-[#1f2028] border-[#2e303a] text-white' : 'bg-white border-slate-200 text-slate-800'}`}>
         
         <PageHeader 
           icon={<PiUsers className="w-5 h-5" />}
@@ -554,7 +632,7 @@ export default function KolPage({
           className="[&_h2]:text-xs [&_h2]:font-semibold"
         >
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 overflow-visible">
-            <div className="relative w-full sm:w-72 overflow-visible">
+            <div ref={filterDropdownRef} className="relative w-full sm:w-72 overflow-visible">
               <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
                 <Search className="w-4 h-4" />
               </span>
@@ -568,33 +646,252 @@ export default function KolPage({
 
               <button
                 type="button"
-                onClick={() => setIsFilterOpen(!isFilterOpen)}
+                onClick={() => {
+                  setIsFilterOpen((prev) => !prev);
+                  setIsCalendarOpen(false);
+                  setIsStatusDropdownOpen(false);
+                }}
                 title="Filter Lanjutan"
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-emerald-600 flex items-center justify-center text-white shadow-sm cursor-pointer hover:bg-emerald-700 transition"
               >
                 <Filter className="w-4 h-4" />
               </button>
 
-              {((statusFilter && statusFilter !== 'ACTIVE') || startDateFilter || endDateFilter) && (
+              {((statusFilter && statusFilter !== 'ACTIVE') || dateFilter) && (
                 <span className="absolute top-1 right-1.5 w-2.5 h-2.5 bg-rose-500 rounded-full border-2 border-white dark:border-[#16171d] pointer-events-none z-20" />
               )}
 
-              <FilterDropdown
-                isOpen={isFilterOpen}
-                onClose={() => setIsFilterOpen(false)}
-                onApplyFilter={(filters) => {
-                  setStatusFilter(filters.status);
-                  setStartDateFilter(filters.startDate || '');
-                  setEndDateFilter(filters.endDate || '');
-                }}
-                isDarkMode={isDarkMode}
-                showDateFilter={true}
-                statusOptions={[
-                  { label: 'Semua Status', value: 'Semua' },
-                  { label: 'ACTIVE', value: 'ACTIVE' },
-                  { label: 'NON-ACTIVE', value: 'NON-ACTIVE' },
-                ]}
-              />
+              {/* POPOVER FILTER DATA */}
+              {isFilterOpen && (
+                <div
+                  className={`absolute right-0 mt-2.5 w-80 sm:w-[340px] rounded-2xl border p-4 shadow-xl z-50 transition-all text-left ${
+                    isDarkMode
+                      ? 'bg-[#1f2028] border-[#2e303a] text-white'
+                      : 'bg-white border-slate-200 text-slate-800'
+                  }`}
+                >
+                  {/* Header Popover */}
+                  <div className="flex items-center justify-between mb-3.5">
+                    <h3 className="text-sm font-bold tracking-tight">Filter Data</h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCalendarOpen(false);
+                        setIsStatusDropdownOpen(false);
+                        setIsFilterOpen(false);
+                      }}
+                      className={`p-1 rounded-lg transition cursor-pointer ${
+                        isDarkMode
+                          ? 'text-slate-400 hover:text-white hover:bg-[#2a2b35]'
+                          : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-3.5">
+                    {/* Input Date */}
+                    <div className="space-y-1.5 relative">
+                      <label
+                        className={`block text-xs font-semibold ${
+                          isDarkMode ? 'text-slate-300' : 'text-slate-600'
+                        }`}
+                      >
+                        Date
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsCalendarOpen((prev) => !prev);
+                          setIsStatusDropdownOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs rounded-xl border transition cursor-pointer text-left ${
+                          isCalendarOpen
+                            ? 'border-emerald-500 ring-2 ring-emerald-500/20'
+                            : isDarkMode
+                              ? 'bg-[#16171d] border-[#2e303a] hover:border-slate-600'
+                              : 'bg-white border-slate-200 hover:border-slate-300'
+                        } ${isDarkMode ? 'bg-[#16171d]' : 'bg-white'}`}
+                      >
+                        <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
+                        <span
+                          className={
+                            dateFilter
+                              ? isDarkMode
+                                ? 'text-white font-medium'
+                                : 'text-slate-800 font-medium'
+                              : 'text-slate-400'
+                          }
+                        >
+                          {dateFilter ? formatDisplayDate(dateFilter) : 'DD-MM-YYYY'}
+                        </span>
+                      </button>
+
+                      {/* Kalender Picker */}
+                      {isCalendarOpen && (
+                        <div
+                          className={`mt-1.5 p-3 rounded-xl border shadow-lg ${
+                            isDarkMode
+                              ? 'bg-[#16171d] border-[#2e303a] text-white'
+                              : 'bg-white border-slate-200 text-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between mb-2.5">
+                            <button
+                              type="button"
+                              onClick={() => setViewMonth(new Date(calYear, calMonth - 1, 1))}
+                              className={`p-1 rounded-lg cursor-pointer ${
+                                isDarkMode ? 'hover:bg-[#262730]' : 'hover:bg-slate-100'
+                              }`}
+                            >
+                              <ChevronLeft className="w-4 h-4" />
+                            </button>
+                            <span className="text-xs font-bold">
+                              {MONTH_NAMES[calMonth]} {calYear}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setViewMonth(new Date(calYear, calMonth + 1, 1))}
+                              className={`p-1 rounded-lg cursor-pointer ${
+                                isDarkMode ? 'hover:bg-[#262730]' : 'hover:bg-slate-100'
+                              }`}
+                            >
+                              <ChevronRight className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-7 gap-1 text-center mb-1">
+                            {DAY_NAMES.map((d) => (
+                              <span
+                                key={d}
+                                className="text-[10px] font-semibold text-slate-400"
+                              >
+                                {d}
+                              </span>
+                            ))}
+                          </div>
+
+                          <div className="grid grid-cols-7 gap-1 text-center">
+                            {Array.from({ length: firstDayOfMonth }).map((_, idx) => (
+                              <div key={`empty-${idx}`} />
+                            ))}
+                            {Array.from({ length: daysInMonth }).map((_, idx) => {
+                              const dayNum = idx + 1;
+                              const cellIso = getFormattedDate(new Date(calYear, calMonth, dayNum));
+                              const isSelected = cellIso === dateFilter;
+
+                              return (
+                                <button
+                                  key={dayNum}
+                                  type="button"
+                                  onClick={() => handleSingleDateClick(dayNum)}
+                                  className={`h-7 text-[11px] rounded-lg font-medium transition cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-emerald-600 text-white font-bold'
+                                      : isDarkMode
+                                        ? 'hover:bg-[#262730] text-slate-300'
+                                        : 'hover:bg-slate-100 text-slate-700'
+                                  }`}
+                                >
+                                  {dayNum}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Custom Dropdown Status */}
+                    <div className="space-y-1.5 relative">
+                      <label
+                        className={`block text-xs font-semibold ${
+                          isDarkMode ? 'text-slate-300' : 'text-slate-600'
+                        }`}
+                      >
+                        Status
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsStatusDropdownOpen((prev) => !prev);
+                          setIsCalendarOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-3.5 py-2.5 text-xs rounded-xl border transition cursor-pointer text-left ${
+                          isStatusDropdownOpen
+                            ? isDarkMode
+                              ? 'bg-[#16171d] border-slate-500 text-white'
+                              : 'bg-white border-slate-300 text-slate-800'
+                            : isDarkMode
+                              ? 'bg-[#16171d] border-[#2e303a] text-white hover:border-slate-600'
+                              : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                        }`}
+                      >
+                        <span className="font-medium">{selectedStatusLabel}</span>
+                        <ChevronDown
+                          className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                            isStatusDropdownOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {/* Menu List Status */}
+                      {isStatusDropdownOpen && (
+                        <div
+                          className={`mt-1.5 rounded-2xl border p-1.5 shadow-lg space-y-1 ${
+                            isDarkMode
+                              ? 'bg-[#16171d] border-[#2e303a]'
+                              : 'bg-white border-slate-200'
+                          }`}
+                        >
+                          {STATUS_OPTIONS.map((option) => {
+                            const isSelected = statusFilter === option.value;
+                            return (
+                              <button
+                                key={option.value}
+                                type="button"
+                                onClick={() => {
+                                  setStatusFilter(option.value);
+                                  setIsStatusDropdownOpen(false);
+                                }}
+                                className={`w-full flex items-center justify-between px-3.5 py-2.5 text-xs rounded-xl transition cursor-pointer text-left ${
+                                  isSelected
+                                    ? 'bg-emerald-600 text-white font-semibold shadow-2xs'
+                                    : isDarkMode
+                                      ? 'text-slate-200 hover:bg-[#262730] font-medium'
+                                      : 'text-slate-700 hover:bg-slate-100 font-medium'
+                                }`}
+                              >
+                                <span>{option.label}</span>
+                                {isSelected && <Check className="w-4 h-4 text-white stroke-[2.5]" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Tombol Reset */}
+                  <div className="mt-4 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleResetFilters}
+                      className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                        isDarkMode
+                          ? 'text-slate-300 hover:text-white hover:bg-[#2a2b35]'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                      }`}
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Reset</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <Button
@@ -623,7 +920,7 @@ export default function KolPage({
         </PageHeader>
 
         {/* Tabel Data (ReusableTable) */}
-        <div className="w-full">
+        <div className="w-full overflow-x-auto">
           <ReusableTable
             data={filteredData}
             columns={columns}
@@ -631,15 +928,13 @@ export default function KolPage({
             columnVisibility={columnVisibility}
             onColumnVisibilityChange={setColumnVisibility}
             renderCardMobile={(item, absoluteIndex) => {
-              const statusVal = item.status;
-              const isActive = statusVal === 1 || statusVal === '1' || String(statusVal).toLowerCase() === 'active' || String(statusVal).toLowerCase() === 'aktif';
               const provName = item.province_name || item.provinsi || '-';
 
               return (
                 <div key={item.id || item.uid || absoluteIndex} className="block md:hidden mb-3">
                   <Card className={`overflow-hidden rounded-2xl border shadow-sm ${isDarkMode ? 'bg-[#16171d] border-[#2e303a] text-white' : 'bg-white border-slate-200 text-slate-800'}`}>
                     
-                    {/* BAGIAN ATAS: Nama di kiri, Toggle Status di kanan sendiri */}
+                    {/* BAGIAN ATAS: Nama di kiri, Badge Status Aktif/Nonaktif di kanan */}
                     <div className="p-3.5 pb-3 flex items-center justify-between border-b border-slate-100 dark:border-[#2e303a]">
                       <div className="text-left min-w-0 pr-2">
                         <h4 className="font-bold text-sm text-slate-900 dark:text-white truncate">{item.name || item.nama_kol}</h4>
@@ -647,12 +942,7 @@ export default function KolPage({
                       </div>
 
                       <div className="shrink-0">
-                        <Switch
-                          checked={isActive}
-                          onCheckedChange={() => handleToggleStatusKol(item)}
-                          style={{ backgroundColor: isActive ? '#0d8a6a' : '#e11d48' }}
-                          className="cursor-pointer shadow-2xs transition-colors scale-95"
-                        />
+                        {renderStatusBadge(item.status)}
                       </div>
                     </div>
                     
@@ -875,27 +1165,6 @@ export default function KolPage({
         onConfirm={handleConfirmSave}
         onCancel={() => setSelectedKolToEdit(null)}
         icon={<Plus className="w-6 h-6" />}
-        variant="success"
-        isDarkMode={isDarkMode}
-      />
-
-      {/* Dialog Konfirmasi Ubah Status */}
-      <ConfirmDialog
-        isOpen={Boolean(statusItem)}
-        onOpenChange={(open) => !open && statusItem && setStatusItem(null)}
-        title="Ubah Status KOL?"
-        description={
-          <>
-            Apakah Anda yakin ingin mengubah status KOL{' '}
-            <span className={`font-semibold ${isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`}>
-              {statusItem?.name || statusItem?.nama_kol}
-            </span>
-            ?
-          </>
-        }
-        confirmText="Ya, Ubah"
-        onConfirm={handleConfirmToggleStatus}
-        icon={<Plus className="w-6 h-6 rotate-45" />}
         variant="success"
         isDarkMode={isDarkMode}
       />

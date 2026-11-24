@@ -31,6 +31,12 @@ export default function KolCreateModal({
   initialData = null,
   modalTitle,
 }: KolCreateModalProps) {
+  // Aktif hanya saat membuka modal khusus Regenerate
+  const isRegenerateMode = Boolean(
+    initialData &&
+      modalTitle &&
+      modalTitle.toLowerCase().includes('regenerate')
+  );
 
   // Gunakan useRef agar fungsi callback tidak memicu re-create pada useMemo fields
   const onProvinceChangeRef = useRef(onProvinceChange);
@@ -39,11 +45,24 @@ export default function KolCreateModal({
   }, [onProvinceChange]);
 
   const createFields: FieldConfig[] = useMemo(() => {
-    const defaultCampaignValue = campaignOptions.length > 0 ? campaignOptions[0].value : 'Reguler';
+    const defaultCampaignValue =
+      campaignOptions.length > 0 ? campaignOptions[0].value : 'Reguler';
 
     return [
-      { name: 'name', label: 'Name', placeholder: 'Masukkan Name', required: true },
-      { name: 'username', label: 'Username', placeholder: 'Masukkan Username', required: true },
+      {
+        name: 'name',
+        label: 'Name',
+        placeholder: 'Masukkan Name',
+        required: true,
+        disabled: isRegenerateMode,
+      },
+      {
+        name: 'username',
+        label: 'Username',
+        placeholder: 'Masukkan Username',
+        required: true,
+        disabled: isRegenerateMode,
+      },
       {
         name: 'whatsapp',
         label: 'Whatsapp',
@@ -51,7 +70,8 @@ export default function KolCreateModal({
         type: 'number-only',
         minLength: 11,
         maxLength: 14,
-        required: true
+        required: true,
+        disabled: isRegenerateMode,
       },
       {
         name: 'province_name',
@@ -59,13 +79,16 @@ export default function KolCreateModal({
         type: 'select',
         options: provinceOptions,
         required: true,
+        disabled: isRegenerateMode,
         onChange: (selectedVal: any, updateFormValue?: any) => {
-          const provName = typeof selectedVal === 'object' && selectedVal !== null
-            ? String(selectedVal.value || selectedVal.label || '')
-            : String(selectedVal || '');
+          if (isRegenerateMode) return;
+          const provName =
+            typeof selectedVal === 'object' && selectedVal !== null
+              ? String(selectedVal.value || selectedVal.label || '')
+              : String(selectedVal || '');
 
           onProvinceChangeRef.current(provName, updateFormValue);
-        }
+        },
       },
       {
         name: 'city_name',
@@ -73,6 +96,7 @@ export default function KolCreateModal({
         type: 'select',
         options: cityOptions,
         required: true,
+        disabled: isRegenerateMode,
       },
       {
         name: 'type',
@@ -80,18 +104,21 @@ export default function KolCreateModal({
         type: 'select',
         options: campaignOptions,
         defaultValue: defaultCampaignValue,
-        required: true
-      },
-      { 
-        name: 'campaign_start_date', 
-        label: 'Mulai Campaign', 
-        type: 'date', 
-        defaultValue: defaultStartDate, 
         required: true,
+        disabled: false,
+      },
+      {
+        name: 'campaign_start_date',
+        label: 'Mulai Campaign',
+        type: 'date',
+        defaultValue: defaultStartDate,
+        required: true,
+        disabled: false,
         onChange: (selectedVal: any, updateFormValue?: any) => {
-          const startDateStr = typeof selectedVal === 'object' && selectedVal !== null
-            ? String(selectedVal.value || selectedVal.label || '')
-            : String(selectedVal || '');
+          const startDateStr =
+            typeof selectedVal === 'object' && selectedVal !== null
+              ? String(selectedVal.value || selectedVal.label || '')
+              : String(selectedVal || '');
 
           if (!startDateStr || !updateFormValue) return;
 
@@ -102,7 +129,7 @@ export default function KolCreateModal({
           startDate.setMonth(targetMonth);
 
           if (startDate.getMonth() !== targetMonth % 12) {
-            startDate.setDate(0); 
+            startDate.setDate(0);
           }
 
           const year = startDate.getFullYear();
@@ -111,26 +138,37 @@ export default function KolCreateModal({
           const newEndDateStr = `${year}-${month}-${day}`;
 
           updateFormValue('campaign_end_date', newEndDateStr);
-        }
+        },
       },
-      { 
-        name: 'campaign_end_date', 
-        label: 'Selesai Campaign', 
-        type: 'date', 
-        defaultValue: defaultEndDate, 
-        required: true 
-      }
+      {
+        name: 'campaign_end_date',
+        label: 'Selesai Campaign',
+        type: 'date',
+        defaultValue: defaultEndDate,
+        required: true,
+        disabled: false,
+      },
     ];
-  }, [provinceOptions, campaignOptions, defaultStartDate, defaultEndDate]);
+  }, [
+    provinceOptions,
+    campaignOptions,
+    defaultStartDate,
+    defaultEndDate,
+    isRegenerateMode,
+  ]);
 
   const finalFields = useMemo(() => {
     return createFields.map((field) => {
       if (field.name === 'city_name') {
-        return { ...field, options: cityOptions };
+        return {
+          ...field,
+          options: cityOptions,
+          disabled: isRegenerateMode,
+        };
       }
       return field;
     });
-  }, [createFields, cityOptions]);
+  }, [createFields, cityOptions, isRegenerateMode]);
 
   // Helper untuk membersihkan format tanggal agar aman dibaca FormModal
   const parseDateToYYYYMMDD = (dateVal: any, fallback: string) => {
@@ -153,38 +191,56 @@ export default function KolCreateModal({
       province_name: initialData.province_name || initialData.provinsi || '',
       city_name: initialData.city_name || initialData.kota_asal || '',
       type: initialData.type || initialData.tipe_kol || 'Reguler',
-      campaign_start_date: parseDateToYYYYMMDD(initialData.campaign_start_date, defaultStartDate),
-      campaign_end_date: parseDateToYYYYMMDD(initialData.campaign_end_date, defaultEndDate),
+      campaign_start_date: parseDateToYYYYMMDD(
+        initialData.campaign_start_date,
+        defaultStartDate
+      ),
+      campaign_end_date: parseDateToYYYYMMDD(
+        initialData.campaign_end_date,
+        defaultEndDate
+      ),
     };
   }, [initialData, defaultStartDate, defaultEndDate]);
 
   // Fungsi penengah untuk validasi sebelum data diteruskan ke halaman utama
   const handleFormSubmit = (formData: Record<string, any>) => {
+    const payloadToValidate = isRegenerateMode
+      ? {
+          ...formData,
+          name: resolvedInitialData?.name ?? formData.name,
+          username: resolvedInitialData?.username ?? formData.username,
+          whatsapp: resolvedInitialData?.whatsapp ?? formData.whatsapp,
+          province_name:
+            resolvedInitialData?.province_name ?? formData.province_name,
+          city_name: resolvedInitialData?.city_name ?? formData.city_name,
+        }
+      : formData;
+
     // 1. Cek field wajib yang kosong
     if (
-      !formData.name?.trim() ||
-      !formData.username?.trim() ||
-      !formData.whatsapp?.trim() ||
-      !formData.province_name ||
-      !formData.city_name
+      !String(payloadToValidate.name || '').trim() ||
+      !String(payloadToValidate.username || '').trim() ||
+      !String(payloadToValidate.whatsapp || '').trim() ||
+      !payloadToValidate.province_name ||
+      !payloadToValidate.city_name
     ) {
       toast.error('Gagal menyimpan data', {
-        description: 'Semua field formulir wajib diisi dengan lengkap.'
+        description: 'Semua field formulir wajib diisi dengan lengkap.',
       });
-      return; 
+      return;
     }
 
     // 2. Cek panjang nomor WhatsApp (11-14 digit)
-    const cleanWhatsapp = String(formData.whatsapp).replace(/\D/g, '');
+    const cleanWhatsapp = String(payloadToValidate.whatsapp).replace(/\D/g, '');
     if (cleanWhatsapp.length < 11 || cleanWhatsapp.length > 14) {
       toast.error('Gagal menyimpan data', {
-        description: 'Nomor WhatsApp wajib diisi antara 11-14 digit.'
+        description: 'Nomor WhatsApp wajib diisi antara 11-14 digit.',
       });
-      return; 
+      return;
     }
 
     // Jika lolos validasi, teruskan ke parent
-    onSubmitSuccess(formData);
+    onSubmitSuccess(payloadToValidate);
   };
 
   return (
@@ -193,8 +249,8 @@ export default function KolCreateModal({
       onClose={onClose}
       onSubmitSuccess={handleFormSubmit}
       initialData={resolvedInitialData}
-      titleCreate={modalTitle || "Tambah KOL Baru"}
-      titleEdit={modalTitle || "Edit KOL"}
+      titleCreate={modalTitle || 'Tambah KOL Baru'}
+      titleEdit={modalTitle || 'Edit KOL'}
       fields={finalFields}
       isDarkMode={isDarkMode}
     />

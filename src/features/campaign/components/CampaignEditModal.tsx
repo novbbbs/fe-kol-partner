@@ -26,6 +26,13 @@ export default function CampaignEditModal({
         required: true 
       },
       {
+        name: 'discount',
+        label: 'Potongan Harga (Rp)',
+        type: 'number-only',
+        placeholder: 'Contoh: 20000',
+        required: true
+      },
+      {
         name: 'status',
         label: 'Status',
         type: 'select',

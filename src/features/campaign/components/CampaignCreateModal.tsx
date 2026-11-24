@@ -22,6 +22,14 @@ export default function CampaignCreateModal({
         label: 'Campaign Name', 
         placeholder: 'Masukkan nama campaign', 
         required: true 
+      },
+      {
+        name: 'discount',
+        label: 'Potongan Harga (Rp)',
+        type: 'number-only',
+        placeholder: 'Contoh: 20000',
+        defaultValue: 0,
+        required: true
       }
     ];
   }, []);

@@ -1,12 +1,11 @@
-import { useState, useEffect } from 'react';
-import { Plus, Search, Edit2, Megaphone, Save, Filter } from 'lucide-react';
-import Swal from 'sweetalert2';
+import { useState, useEffect, useRef } from 'react';
+import { Plus, Search, Edit2, Megaphone, Save, Filter, X, ChevronDown, Check, RotateCcw } from 'lucide-react';
+import { toast } from 'sonner';
 
 import ReusableTable from '../../../components/ReusableTable';
-import FilterDropdown from '../../../components/FilterDropdown';
-import { PageHeader } from '../../../components/ui/PageHeader'; 
-import { ConfirmDialog } from '../../../components/ui/ConfirmDialog'; 
-import { campaignService } from '../services/campaign.service'; 
+import { PageHeader } from '../../../components/ui/PageHeader';
+import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
+import { campaignService } from '../services/campaign.service';
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button';
 import { Switch } from '../../../components/ui/switch';
@@ -18,6 +17,7 @@ import CampaignEditModal from '../components/CampaignEditModal';
 interface Campaign {
   id: number | string;
   campaign_name: string;
+  discount?: number;
   status: string | number;
 }
 
@@ -25,19 +25,51 @@ interface CampaignPageProps {
   isDarkMode?: boolean;
 }
 
+const CAMPAIGN_STATUS_OPTIONS = [
+  { label: 'Semua Status', value: 'Semua Status' },
+  { label: 'Active', value: 'Active' },
+  { label: 'Non Active', value: 'Non Active' },
+];
+
+const formatRupiah = (amount: number) =>
+  new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(amount);
+
 export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) {
   const [campaignList, setCampaignList] = useState<Campaign[]>([]);
   const [inputValue, setInputValue] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
+
+  // Filter State
   const [isFilterOpen, setIsFilterOpen] = useState(false);
-  
-  // REVISI: Nilai awal statusFilter diubah menjadi 'Active' agar saat pertama buka hanya menampilkan yang aktif
   const [statusFilter, setStatusFilter] = useState('Active');
+  const [isStatusDropdownOpen, setIsStatusDropdownOpen] = useState(false);
+  const filterDropdownRef = useRef<HTMLDivElement | null>(null);
+
   const [selectedCampaignToEdit, setSelectedCampaignToEdit] = useState<Campaign | null>(null);
 
   const [statusItem, setStatusItem] = useState<Campaign | null>(null);
   const [pendingFormData, setPendingFormData] = useState<Record<string, any> | null>(null);
+
+  // Tutup popover saat klik di luar
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        isFilterOpen &&
+        filterDropdownRef.current &&
+        !filterDropdownRef.current.contains(event.target as Node)
+      ) {
+        setIsStatusDropdownOpen(false);
+        setIsFilterOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isFilterOpen]);
 
   // Fungsi Fetch Data Campaign menggunakan campaignService modular
   const fetchCampaigns = async (params?: { search?: string; status?: string }) => {
@@ -77,10 +109,10 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
     if (!targetId) return;
 
     const rawStatus = statusItem?.status;
-    const isCurrentlyActive = 
-      rawStatus === 1 || 
-      rawStatus === '1' || 
-      String(rawStatus).toLowerCase() === 'active' || 
+    const isCurrentlyActive =
+      rawStatus === 1 ||
+      rawStatus === '1' ||
+      String(rawStatus).toLowerCase() === 'active' ||
       String(rawStatus).toLowerCase() === 'aktif';
 
     const newStatusInt = isCurrentlyActive ? 0 : 1;
@@ -88,7 +120,8 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
     try {
       await campaignService.updateCampaign(targetId, {
         campaign_name: statusItem.campaign_name,
-        status: newStatusInt
+        discount: Number(statusItem.discount ?? 0),
+        status: newStatusInt,
       });
 
       await fetchCampaigns({
@@ -97,24 +130,22 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
       });
 
       setStatusItem(null);
-      Swal.fire({
-        title: 'Berhasil!',
-        text: `Status campaign "${statusItem.campaign_name}" diubah menjadi ${newStatusInt === 1 ? 'Active' : 'Non Active'}.`,
-        icon: 'success',
-        timer: 1200,
-        showConfirmButton: false
-      });
-    } catch (error) {
+    } catch (error: any) {
       console.error('Gagal mengubah status campaign:', error);
       setStatusItem(null);
-      Swal.fire('Gagal!', 'Terjadi kesalahan saat memperbarui status campaign.', 'error');
+      toast.error('Gagal menyimpan data', {
+        description:
+          error?.response?.data?.message ||
+          'Terjadi kesalahan saat memperbarui status campaign.',
+      });
     }
   };
 
   const handleInitialFormSubmit = async (formData: Record<string, any>) => {
     const finalData = {
       ...formData,
-      status: selectedCampaignToEdit ? formData.status : 'Active'
+      discount: Number(formData.discount || 0),
+      status: selectedCampaignToEdit ? formData.status : 'Active',
     };
     setPendingFormData(finalData);
     setIsModalOpen(false);
@@ -124,17 +155,18 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
     if (!pendingFormData) return;
 
     const rawStatus = pendingFormData.status;
-    const isStatusActive = 
-      rawStatus === 'Active' || 
-      rawStatus === '1' || 
-      rawStatus === 1 || 
+    const isStatusActive =
+      rawStatus === 'Active' ||
+      rawStatus === '1' ||
+      rawStatus === 1 ||
       String(rawStatus).toLowerCase() === 'aktif';
 
     const intStatus = isStatusActive ? 1 : 0;
 
     const payload = {
       campaign_name: pendingFormData.campaign_name,
-      status: intStatus
+      discount: Number(pendingFormData.discount || 0),
+      status: intStatus,
     };
 
     const activeEditTarget = selectedCampaignToEdit;
@@ -151,19 +183,22 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
         status: statusFilter,
       });
 
-      Swal.fire({
-        title: 'Berhasil!',
-        text: activeEditTarget 
-          ? `Data Campaign ${pendingFormData.campaign_name} berhasil diperbarui.` 
-          : `Campaign ${pendingFormData.campaign_name} berhasil ditambahkan.`,
-        icon: 'success',
-        timer: 1500,
-        showConfirmButton: false
-      });
+      toast.success(
+        activeEditTarget ? 'Berhasil memperbarui data' : 'Berhasil menyimpan data',
+        {
+          description: activeEditTarget
+            ? `Data Campaign ${pendingFormData.campaign_name} berhasil diperbarui.`
+            : `Campaign ${pendingFormData.campaign_name} berhasil ditambahkan.`,
+        }
+      );
     } catch (error: any) {
       console.error('Gagal menyimpan campaign:', error);
-      const errorMsg = error.response?.data?.message || 'Terjadi kesalahan saat menyimpan data Campaign.';
-      Swal.fire('Gagal!', errorMsg, 'error');
+      const errorMsg =
+        error.response?.data?.message ||
+        'Terjadi kesalahan saat menyimpan data Campaign.';
+      toast.error('Gagal menyimpan data', {
+        description: errorMsg,
+      });
     } finally {
       setSelectedCampaignToEdit(null);
       setPendingFormData(null);
@@ -174,18 +209,47 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
     {
       accessorKey: 'id',
       header: () => <div className="text-center">ID</div>,
-      cell: ({ row }: any) => <div className="text-center font-normal text-slate-800 dark:text-white">{row.index + 1}</div>,
-      label: 'ID'
+      cell: ({ row }: any) => (
+        <div className="text-center font-normal text-slate-800 dark:text-white">
+          {row.index + 1}
+        </div>
+      ),
+      label: 'ID',
     },
     {
       accessorKey: 'campaign_name',
-      header: () => <div className="text-center justify-center flex w-full">Nama Campaign</div>,
-      cell: ({ row }: any) => (
+      header: () => (
         <div className="text-center justify-center flex w-full">
-          <span className="font-normal text-center block text-slate-800 dark:text-white">{row.original?.campaign_name || '-'}</span>
+          Nama Campaign
         </div>
       ),
-      label: 'Nama Campaign'
+      cell: ({ row }: any) => (
+        <div className="text-center justify-center flex w-full">
+          <span className="font-normal text-center block text-slate-800 dark:text-white">
+            {row.original?.campaign_name || '-'}
+          </span>
+        </div>
+      ),
+      label: 'Nama Campaign',
+    },
+    {
+      accessorKey: 'discount',
+      header: () => (
+        <div className="text-center justify-center flex w-full">
+          Potongan Harga
+        </div>
+      ),
+      cell: ({ row }: any) => {
+        const discountVal = Number(row.original?.discount ?? 0);
+        return (
+          <div className="text-center justify-center flex w-full">
+            <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+              {formatRupiah(discountVal)}
+            </span>
+          </div>
+        );
+      },
+      label: 'Potongan Harga',
     },
     {
       accessorKey: 'status',
@@ -193,7 +257,11 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
       cell: ({ row }: any) => {
         const rawStatus = row.original?.status;
         const st = String(rawStatus || '').toLowerCase().trim();
-        const isActive = rawStatus === 1 || rawStatus === '1' || st === 'active' || st === 'aktif';
+        const isActive =
+          rawStatus === 1 ||
+          rawStatus === '1' ||
+          st === 'active' ||
+          st === 'aktif';
 
         return (
           <div className="flex items-center justify-center">
@@ -201,7 +269,7 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
               checked={isActive}
               onCheckedChange={() => handleToggleStatus(row.original)}
               style={{
-                backgroundColor: isActive ? '#0d8a6a' : '#e11d48'
+                backgroundColor: isActive ? '#0d8a6a' : '#e11d48',
               }}
               className="cursor-pointer shadow-2xs transition-colors"
               title={isActive ? 'Nonaktifkan Campaign' : 'Aktifkan Campaign'}
@@ -209,7 +277,7 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
           </div>
         );
       },
-      label: 'Status'
+      label: 'Status',
     },
     {
       accessorKey: 'actions',
@@ -220,16 +288,17 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
             variant="outline"
             onClick={() => {
               const rawSt = row.original?.status;
-              const isStActive = 
-                rawSt === 1 || 
-                rawSt === '1' || 
-                String(rawSt || '').toLowerCase() === 'active' || 
+              const isStActive =
+                rawSt === 1 ||
+                rawSt === '1' ||
+                String(rawSt || '').toLowerCase() === 'active' ||
                 String(rawSt || '').toLowerCase() === 'aktif';
-              
+
               setSelectedCampaignToEdit({
                 id: row.original.id,
                 campaign_name: row.original?.campaign_name || '',
-                status: isStActive ? 'Active' : 'Non Active'
+                discount: Number(row.original?.discount ?? 0),
+                status: isStActive ? 'Active' : 'Non Active',
               });
               setIsModalOpen(true);
             }}
@@ -240,23 +309,29 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
           </Badge>
         </div>
       ),
-      label: 'Aksi'
-    }
+      label: 'Aksi',
+    },
   ];
 
+  const selectedStatusLabel =
+    CAMPAIGN_STATUS_OPTIONS.find((opt) => opt.value === statusFilter)?.label || 'Semua Status';
+
   return (
-    <div className="space-y-6 pb-24 md:pb-6 relative z-10 overflow-x-hidden text-sm">
-      <div className={`w-full rounded-t-2xl shadow-sm border overflow-hidden transition-colors duration-300 ${
-        isDarkMode ? 'bg-[#1f2028] border-[#2e303a] text-white' : 'bg-white border-slate-200 text-slate-800'
-      }`}>
-        
-        <PageHeader 
+    <div className="space-y-6 pb-24 md:pb-6 relative z-10 text-sm">
+      <div
+        className={`w-full rounded-t-2xl shadow-sm border overflow-visible transition-colors duration-300 ${
+          isDarkMode
+            ? 'bg-[#1f2028] border-[#2e303a] text-white'
+            : 'bg-white border-slate-200 text-slate-800'
+        }`}
+      >
+        <PageHeader
           icon={<Megaphone className="w-5 h-5" />}
           title="Master Campaign"
           isDarkMode={isDarkMode}
         >
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            <div className="relative w-full sm:w-72">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 overflow-visible">
+            <div ref={filterDropdownRef} className="relative w-full sm:w-72 overflow-visible">
               <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
                 <Search className="w-4 h-4" />
               </span>
@@ -266,13 +341,18 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
                 onChange={(e) => setInputValue(e.target.value)}
                 placeholder="Cari campaign..."
                 className={`w-full py-2.5 pl-10 pr-12 text-sm rounded-full border outline-none transition ${
-                  isDarkMode ? 'bg-[#16171d] border-[#2e303a] text-white placeholder-slate-500' : 'bg-white border-slate-200 text-slate-800 placeholder-slate-400 shadow-2xs'
+                  isDarkMode
+                    ? 'bg-[#16171d] border-[#2e303a] text-white placeholder-slate-500'
+                    : 'bg-white border-slate-200 text-slate-800 placeholder-slate-400 shadow-2xs'
                 }`}
               />
 
               <button
                 type="button"
-                onClick={() => setIsFilterOpen(!isFilterOpen)}
+                onClick={() => {
+                  setIsFilterOpen((prev) => !prev);
+                  setIsStatusDropdownOpen(false);
+                }}
                 title="Filter Campaign"
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-emerald-600 hover:bg-emerald-700 flex items-center justify-center text-white shadow-sm cursor-pointer transition"
               >
@@ -284,23 +364,121 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
                 <span className="absolute top-1 right-1.5 w-2.5 h-2.5 bg-rose-500 rounded-full border-2 border-white dark:border-[#16171d] pointer-events-none z-20" />
               )}
 
-              <div className="absolute right-0 top-full mt-2 z-50">
-                <FilterDropdown
-                  isOpen={isFilterOpen}
-                  onClose={() => setIsFilterOpen(false)}
-                  onApplyFilter={(filters) => {
-                    setStatusFilter(filters.status);
-                  }}
-                  isDarkMode={isDarkMode}
-                  title="Filter Status Campaign"
-                  showDateFilter={false}
-                  statusOptions={[
-                    { label: 'Semua Status', value: 'Semua Status' },
-                    { label: 'Active', value: 'Active' },
-                    { label: 'Non Active', value: 'Non Active' },
-                  ]}
-                />
-              </div>
+              {/* POPOVER FILTER STATUS CAMPAIGN */}
+              {isFilterOpen && (
+                <div
+                  className={`absolute right-0 mt-2.5 w-72 sm:w-80 rounded-2xl border p-4 shadow-xl z-50 transition-all text-left ${
+                    isDarkMode
+                      ? 'bg-[#1f2028] border-[#2e303a] text-white'
+                      : 'bg-white border-slate-200 text-slate-800'
+                  }`}
+                >
+                  {/* Header Popover */}
+                  <div className="flex items-center justify-between mb-3.5">
+                    <h3 className="text-sm font-bold tracking-tight">Filter Status Campaign</h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsStatusDropdownOpen(false);
+                        setIsFilterOpen(false);
+                      }}
+                      className={`p-1 rounded-lg transition cursor-pointer ${
+                        isDarkMode
+                          ? 'text-slate-400 hover:text-white hover:bg-[#2a2b35]'
+                          : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Custom Dropdown Status */}
+                  <div className="space-y-1.5 relative">
+                    <label
+                      className={`block text-xs font-semibold ${
+                        isDarkMode ? 'text-slate-300' : 'text-slate-600'
+                      }`}
+                    >
+                      Status
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsStatusDropdownOpen((prev) => !prev)}
+                      className={`w-full flex items-center justify-between px-3.5 py-2.5 text-xs rounded-xl border transition cursor-pointer text-left ${
+                        isStatusDropdownOpen
+                          ? isDarkMode
+                            ? 'bg-[#16171d] border-slate-500 text-white'
+                            : 'bg-white border-slate-300 text-slate-800'
+                          : isDarkMode
+                            ? 'bg-[#16171d] border-[#2e303a] text-white hover:border-slate-600'
+                            : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                      }`}
+                    >
+                      <span className="font-medium">{selectedStatusLabel}</span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                          isStatusDropdownOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {/* Menu List Status */}
+                    {isStatusDropdownOpen && (
+                      <div
+                        className={`mt-1.5 rounded-2xl border p-1.5 shadow-lg space-y-1 ${
+                          isDarkMode
+                            ? 'bg-[#16171d] border-[#2e303a]'
+                            : 'bg-white border-slate-200'
+                        }`}
+                      >
+                        {CAMPAIGN_STATUS_OPTIONS.map((option) => {
+                          const isSelected = statusFilter === option.value;
+                          return (
+                            <button
+                              key={option.value}
+                              type="button"
+                              onClick={() => {
+                                setStatusFilter(option.value);
+                                setIsStatusDropdownOpen(false);
+                              }}
+                              className={`w-full flex items-center justify-between px-3.5 py-2.5 text-xs rounded-xl transition cursor-pointer text-left ${
+                                isSelected
+                                  ? 'bg-emerald-600 text-white font-semibold shadow-2xs'
+                                  : isDarkMode
+                                    ? 'text-slate-200 hover:bg-[#262730] font-medium'
+                                    : 'text-slate-700 hover:bg-slate-100 font-medium'
+                              }`}
+                            >
+                              <span>{option.label}</span>
+                              {isSelected && <Check className="w-4 h-4 text-white stroke-[2.5]" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Tombol Reset */}
+                  <div className="mt-4 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStatusFilter('Active');
+                        setIsStatusDropdownOpen(false);
+                      }}
+                      className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                        isDarkMode
+                          ? 'text-slate-300 hover:text-white hover:bg-[#2a2b35]'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                      }`}
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Reset</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <Button
@@ -318,7 +496,7 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
           </div>
         </PageHeader>
 
-        <div className="w-full">
+        <div className="w-full overflow-x-auto">
           <ReusableTable
             data={filteredCampaigns}
             columns={columns}
@@ -370,11 +548,28 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
       <ConfirmDialog
         isOpen={Boolean(pendingFormData)}
         onOpenChange={(open) => !open && setPendingFormData(null)}
-        title={selectedCampaignToEdit ? 'Konfirmasi Perubahan?' : 'Simpan Campaign Baru?'}
+        title={
+          selectedCampaignToEdit
+            ? 'Konfirmasi Perubahan?'
+            : 'Simpan Campaign Baru?'
+        }
         description={
           <>
-            Apakah Anda yakin ingin {selectedCampaignToEdit ? 'memperbarui' : 'menambahkan'} campaign{' '}
-            <span className="font-semibold text-emerald-600">{pendingFormData?.campaign_name}</span>?
+            Apakah Anda yakin ingin{' '}
+            {selectedCampaignToEdit ? 'memperbarui' : 'menambahkan'} campaign{' '}
+            <span className="font-semibold text-emerald-600">
+              {pendingFormData?.campaign_name}
+            </span>
+            {pendingFormData?.discount !== undefined && (
+              <>
+                {' '}
+                dengan potongan harga{' '}
+                <span className="font-semibold text-emerald-600">
+                  {formatRupiah(Number(pendingFormData.discount || 0))}
+                </span>
+              </>
+            )}
+            ?
           </>
         }
         confirmText="Ya, Simpan"
@@ -393,7 +588,14 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
         description={
           <>
             Apakah Anda yakin ingin mengubah status campaign{' '}
-            <span className={`font-semibold ${isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`}>{statusItem?.campaign_name}</span>?
+            <span
+              className={`font-semibold ${
+                isDarkMode ? 'text-emerald-400' : 'text-emerald-600'
+              }`}
+            >
+              {statusItem?.campaign_name}
+            </span>
+            ?
           </>
         }
         confirmText="Ya, Ubah"
