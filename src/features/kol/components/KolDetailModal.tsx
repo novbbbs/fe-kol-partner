@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { kolService } from '../services/kol.service';
 import { Eye, X } from 'lucide-react';
-import { toast } from 'sonner';
 
 interface KolHistoryItem {
   id?: number | string;
@@ -31,12 +30,9 @@ export default function KolDetailModal({
   onClose,
   username,
   isDarkMode = false,
-  onStatusUpdated,
 }: Props) {
   const [histories, setHistories] = useState<KolHistoryItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
-  const [isKolActive, setIsKolActive] = useState(false);
 
   const checkIsActive = (rawStatus: unknown) => {
     return (
@@ -56,9 +52,6 @@ export default function KolDetailModal({
         .then((data) => {
           const list = Array.isArray(data) ? data : [];
           setHistories(list);
-          if (list.length > 0) {
-            setIsKolActive(checkIsActive(list[0].status));
-          }
           setLoading(false);
         })
         .catch((err) => {
@@ -71,40 +64,6 @@ export default function KolDetailModal({
   if (!isOpen) return null;
 
   const profile = histories.length > 0 ? histories[0] : null;
-
-  const handleToggleStatus = async () => {
-    if (!profile || isUpdatingStatus) return;
-    const targetId = profile.id || profile.uid;
-    if (!targetId) {
-      toast.error('ID KOL tidak ditemukan untuk mengubah status.');
-      return;
-    }
-
-    const nextActive = !isKolActive;
-    const nextStatusValue = nextActive ? 1 : 0;
-
-    setIsUpdatingStatus(true);
-    try {
-      await kolService.updateKol(targetId, { status: nextStatusValue });
-      setIsKolActive(nextActive);
-      setHistories((prev) =>
-        prev.map((item, idx) =>
-          idx === 0 ? { ...item, status: nextActive ? 'ACTIVE' : 'NON-ACTIVE' } : item
-        )
-      );
-      toast.success('Status diperbarui', {
-        description: `Status KOL kini ${nextActive ? 'Aktif' : 'Nonaktif'}.`,
-      });
-      if (onStatusUpdated) onStatusUpdated();
-    } catch (error: any) {
-      console.error('Gagal mengubah status di modal detail:', error);
-      toast.error('Gagal mengubah status', {
-        description: error?.response?.data?.message || 'Terjadi kesalahan saat memperbarui status.',
-      });
-    } finally {
-      setIsUpdatingStatus(false);
-    }
-  };
 
   return (
     <div
@@ -140,37 +99,6 @@ export default function KolDetailModal({
 
         {/* Konten Scrollable */}
         <div className="flex-1 overflow-y-auto pr-1 space-y-4">
-          {/* Toggle Status Aktif / Nonaktif di Modal Detail */}
-          {profile && (
-            <div className="flex items-center justify-between p-3.5 rounded-2xl border bg-slate-50 dark:bg-[#16171d] border-slate-200 dark:border-[#2e303a]">
-              <div>
-                <p className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">
-                  Status KOL
-                </p>
-                <p className="text-xs font-bold mt-0.5 text-slate-800 dark:text-white">
-                  {isKolActive ? 'Aktif' : 'Nonaktif'}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                role="switch"
-                aria-checked={isKolActive}
-                disabled={isUpdatingStatus}
-                onClick={handleToggleStatus}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 disabled:opacity-50 ${
-                  isKolActive ? 'bg-emerald-600' : 'bg-rose-600'
-                }`}
-              >
-                <span
-                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ${
-                    isKolActive ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
-            </div>
-          )}
-
           {/* Informasi Profil Utama */}
           {profile && (
             <div className="grid grid-cols-2 gap-3 text-xs p-4 rounded-2xl border bg-slate-50 dark:bg-[#16171d] border-slate-200 dark:border-[#2e303a]">

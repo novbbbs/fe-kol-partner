@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { Plus, Search, Edit2, Megaphone, Save, Filter, X, ChevronDown, Check, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -9,6 +9,7 @@ import { campaignService } from '../services/campaign.service';
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button';
 import { Switch } from '../../../components/ui/switch';
+import { useDebounce } from '../../../hooks/useDebounce';
 
 // Import komponen modal terpisah
 import CampaignCreateModal from '../components/CampaignCreateModal';
@@ -41,7 +42,8 @@ const formatRupiah = (amount: number) =>
 export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) {
   const [campaignList, setCampaignList] = useState<Campaign[]>([]);
   const [inputValue, setInputValue] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const debouncedSearch = useDebounce(inputValue.trim(), 500);
+  const isDebouncing = inputValue.trim() !== debouncedSearch;
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   // Filter State
@@ -83,20 +85,23 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
   };
 
   useEffect(() => {
-    const handler = setTimeout(() => {
-      setDebouncedSearch(inputValue);
-    }, 400);
-    return () => clearTimeout(handler);
-  }, [inputValue]);
-
-  useEffect(() => {
     fetchCampaigns({
       search: debouncedSearch,
       status: statusFilter,
     });
   }, [debouncedSearch, statusFilter]);
 
-  const filteredCampaigns = campaignList;
+  const filteredCampaigns = useMemo(() => {
+    if (!debouncedSearch) return campaignList;
+    const q = debouncedSearch.toLowerCase();
+    return campaignList.filter((item) => {
+      const searchableText = [item.campaign_name, String(item.discount ?? '')]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return searchableText.includes(q);
+    });
+  }, [campaignList, debouncedSearch]);
 
   const handleToggleStatus = (item: Campaign) => {
     setStatusItem(item);
@@ -333,19 +338,30 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 overflow-visible">
             <div ref={filterDropdownRef} className="relative w-full sm:w-72 overflow-visible">
               <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
-                <Search className="w-4 h-4" />
+                <Search className={`w-4 h-4 transition-colors ${isDebouncing ? 'text-emerald-500 animate-pulse' : ''}`} />
               </span>
               <input
                 type="text"
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
                 placeholder="Cari campaign..."
-                className={`w-full py-2.5 pl-10 pr-12 text-sm rounded-full border outline-none transition ${
+                className={`w-full py-2.5 pl-10 ${inputValue ? 'pr-20' : 'pr-12'} text-sm rounded-full border outline-none transition ${
                   isDarkMode
-                    ? 'bg-[#16171d] border-[#2e303a] text-white placeholder-slate-500'
-                    : 'bg-white border-slate-200 text-slate-800 placeholder-slate-400 shadow-2xs'
+                    ? 'bg-[#16171d] border-[#2e303a] text-white placeholder-slate-500 focus:border-emerald-500'
+                    : 'bg-white border-slate-200 text-slate-800 placeholder-slate-400 shadow-2xs focus:border-emerald-500'
                 }`}
               />
+
+              {inputValue && (
+                <button
+                  type="button"
+                  onClick={() => setInputValue('')}
+                  title="Hapus pencarian"
+                  className="absolute right-11 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-white transition cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
 
               <button
                 type="button"

@@ -22,6 +22,7 @@ import {
   DropdownMenuTrigger 
 } from '../../../components/ui/dropdown-menu';
 import { useKol } from '../hooks/useKol';
+import { useDebounce } from '../../../hooks/useDebounce';
 import type { Kol } from '../types/kol.type';
 
 // Import komponen modal terpisah
@@ -62,7 +63,8 @@ export default function KolPage({
   const { kols, refetch } = useKol();
 
   const [inputValue, setInputValue] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const debouncedSearch = useDebounce(inputValue.trim(), 500);
+  const isDebouncing = inputValue.trim() !== debouncedSearch;
   
   const [internalIsModalOpen, setInternalIsModalOpen] = useState(false);
   const isModalOpen = externalIsModalOpen !== undefined ? externalIsModalOpen : internalIsModalOpen;
@@ -244,34 +246,52 @@ export default function KolPage({
   }, []);
 
   useEffect(() => {
-    const handler = setTimeout(() => setDebouncedSearch(inputValue), 400);
-    return () => clearTimeout(handler);
-  }, [inputValue]);
-
-  useEffect(() => {
     refetch({ search: debouncedSearch, status: statusFilter });
   }, [debouncedSearch, statusFilter, refetch]);
 
-  // Filter tanggal berdasarkan rentang aktif campaign (start_date <= dateFilter <= end_date)
+  // Filter tanggal & pencarian client-side fallback
   const filteredData = useMemo(() => {
-    if (!dateFilter) return kols;
-
     return kols.filter((item) => {
-      const start = item.campaign_start_date ? String(item.campaign_start_date).split('T')[0] : '';
-      const end = item.campaign_end_date ? String(item.campaign_end_date).split('T')[0] : '';
+      if (dateFilter) {
+        const start = item.campaign_start_date ? String(item.campaign_start_date).split('T')[0] : '';
+        const end = item.campaign_end_date ? String(item.campaign_end_date).split('T')[0] : '';
+        const matchDate =
+          start && end
+            ? dateFilter >= start && dateFilter <= end
+            : start
+              ? dateFilter === start
+              : end
+                ? dateFilter === end
+                : false;
+        if (!matchDate) return false;
+      }
 
-      if (start && end) {
-        return dateFilter >= start && dateFilter <= end;
+      if (debouncedSearch) {
+        const q = debouncedSearch.toLowerCase();
+        const searchableText = [
+          item.name,
+          item.nama_kol,
+          item.username,
+          item.referral_code,
+          item.kode_referral,
+          item.whatsapp,
+          item.city_name,
+          item.kota_asal,
+          item.province_name,
+          item.provinsi,
+          item.type,
+          item.tipe_kol,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+
+        if (!searchableText.includes(q)) return false;
       }
-      if (start) {
-        return dateFilter === start;
-      }
-      if (end) {
-        return dateFilter === end;
-      }
-      return false;
+
+      return true;
     });
-  }, [kols, dateFilter]);
+  }, [kols, dateFilter, debouncedSearch]);
 
   const handleOpenRegenerateModal = (item: Kol) => {
     setSelectedKolToEdit(null);
@@ -634,15 +654,30 @@ export default function KolPage({
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 overflow-visible">
             <div ref={filterDropdownRef} className="relative w-full sm:w-72 overflow-visible">
               <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
-                <Search className="w-4 h-4" />
+                <Search className={`w-4 h-4 transition-colors ${isDebouncing ? 'text-emerald-500 animate-pulse' : ''}`} />
               </span>
               <input
                 type="text"
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
                 placeholder="Cari data disini..."
-                className={`w-full py-2.5 pl-10 pr-12 text-sm rounded-full border outline-none transition ${isDarkMode ? 'bg-[#16171d] border-[#2e303a] text-white placeholder-slate-500' : 'bg-white border-slate-200 text-slate-800 placeholder-slate-400 shadow-2xs'}`}
+                className={`w-full py-2.5 pl-10 ${inputValue ? 'pr-20' : 'pr-12'} text-sm rounded-full border outline-none transition ${
+                  isDarkMode
+                    ? 'bg-[#16171d] border-[#2e303a] text-white placeholder-slate-500 focus:border-emerald-500'
+                    : 'bg-white border-slate-200 text-slate-800 placeholder-slate-400 shadow-2xs focus:border-emerald-500'
+                }`}
               />
+
+              {inputValue && (
+                <button
+                  type="button"
+                  onClick={() => setInputValue('')}
+                  title="Hapus pencarian"
+                  className="absolute right-11 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-white transition cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
 
               <button
                 type="button"

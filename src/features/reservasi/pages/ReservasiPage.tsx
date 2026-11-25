@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { FileSpreadsheet, Filter, Search, CalendarCheck } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { FileSpreadsheet, Filter, Search, CalendarCheck, X, Ticket, Calendar } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { toast } from 'sonner';
 
@@ -8,8 +8,10 @@ import FilterDropdown from '@/components/FilterDropdown';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 import { useReservasi } from '@/features/reservasi/hooks/useReservasi';
-import { campaignService } from '@/features/campaign/services/campaign.service'; // <-- Import service campaign
+import { campaignService } from '@/features/campaign/services/campaign.service';
+import { useDebounce } from '@/hooks/useDebounce';
 import type { Reservasi } from '@/features/reservasi/types/reservasi.type';
 
 interface ReservasiPageProps {
@@ -20,7 +22,8 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
   const { reservasis, refetch } = useReservasi();
 
   const [inputValue, setInputValue] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const debouncedSearch = useDebounce(inputValue.trim(), 500);
+  const isDebouncing = inputValue.trim() !== debouncedSearch;
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   
   const [statusFilter, setStatusFilter] = useState('Semua');
@@ -79,11 +82,6 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
   }, []);
 
   useEffect(() => {
-    const handler = setTimeout(() => setDebouncedSearch(inputValue), 400);
-    return () => clearTimeout(handler);
-  }, [inputValue]);
-
-  useEffect(() => {
     refetch({ 
       search: debouncedSearch, 
       status: statusFilter === 'Semua' ? undefined : statusFilter, 
@@ -93,7 +91,27 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
     } as any);
   }, [debouncedSearch, statusFilter, startDateFilter, endDateFilter, typeCampaignFilter, refetch]);
 
-  const filteredData = reservasis;
+  const filteredData = useMemo(() => {
+    if (!debouncedSearch) return reservasis;
+    const q = debouncedSearch.toLowerCase();
+    return reservasis.filter((item: Reservasi & { kode_referral?: string }) => {
+      const searchableText = [
+        item.id_order,
+        item.kode_booking,
+        item.nama,
+        item.email,
+        item.kode_referral,
+        item.nama_kol,
+        item.type_kol,
+        item.kedatangan,
+        item.status,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return searchableText.includes(q);
+    });
+  }, [reservasis, debouncedSearch]);
 
   const handleExportExcel = () => {
     try {
@@ -119,6 +137,23 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
     } catch (error) {
       toast.error('Gagal!', { description: 'Terjadi kesalahan saat mengeksport data.' });
     }
+  };
+
+  const renderStatusBadge = (rawStatus: unknown) => {
+    const st = String(rawStatus || '').toLowerCase().trim();
+    const isSuccess = st === 'success' || st === '1' || st === 'active';
+    return (
+      <span
+        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${
+          isSuccess
+            ? 'bg-emerald-50 text-emerald-600 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-400 dark:border-emerald-800'
+            : 'bg-amber-50 text-amber-600 border-amber-200 dark:bg-amber-950/50 dark:text-amber-400 dark:border-amber-800'
+        }`}
+      >
+        <span className={`w-1.5 h-1.5 rounded-full ${isSuccess ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+        {String(rawStatus || '-')}
+      </span>
+    );
   };
 
   const columns = [
@@ -147,22 +182,16 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
     { 
       accessorKey: 'status', 
       header: () => <div className="text-center">Status</div>, 
-      cell: ({ row }: any) => {
-        const st = String(row.original.status || '').toLowerCase();
-        const isSuccess = st === 'success' || st === '1' || st === 'active';
-        return (
-          <div className="flex items-center justify-center">
-            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-              isSuccess ? 'bg-emerald-50 text-emerald-600 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-400' : 'bg-amber-50 text-amber-600 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-400'
-            }`}>
-              {row.original.status}
-            </span>
-          </div>
-        );
-      },
+      cell: ({ row }: any) => <div className="flex items-center justify-center">{renderStatusBadge(row.original.status)}</div>,
       label: 'Status' 
     }
   ];
+
+  const isAnyFilterActive =
+    (statusFilter && statusFilter !== 'Semua') ||
+    Boolean(startDateFilter) ||
+    Boolean(endDateFilter) ||
+    Boolean(typeCampaignFilter);
 
   return (
     <div className="space-y-6 pb-24 md:pb-6 relative z-10 overflow-visible text-sm">
@@ -177,15 +206,30 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 overflow-visible">
             <div className="relative w-full sm:w-72 overflow-visible">
               <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
-                <Search className="w-4 h-4" />
+                <Search className={`w-4 h-4 transition-colors ${isDebouncing ? 'text-emerald-500 animate-pulse' : ''}`} />
               </span>
               <input
                 type="text"
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
                 placeholder="Cari booking/nama..."
-                className={`w-full py-2.5 pl-10 pr-12 text-sm rounded-full border outline-none transition ${isDarkMode ? 'bg-[#16171d] border-[#2e303a] text-white placeholder-slate-500' : 'bg-white border-slate-200 text-slate-800 placeholder-slate-400 shadow-2xs'}`}
+                className={`w-full py-2.5 pl-10 ${inputValue ? 'pr-20' : 'pr-12'} text-sm rounded-full border outline-none transition ${
+                  isDarkMode
+                    ? 'bg-[#16171d] border-[#2e303a] text-white placeholder-slate-500 focus:border-emerald-500'
+                    : 'bg-white border-slate-200 text-slate-800 placeholder-slate-400 shadow-2xs focus:border-emerald-500'
+                }`}
               />
+
+              {inputValue && (
+                <button
+                  type="button"
+                  onClick={() => setInputValue('')}
+                  title="Hapus pencarian"
+                  className="absolute right-11 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-white transition cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
 
               <button
                 type="button"
@@ -195,6 +239,11 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
               >
                 <Filter className="w-4 h-4" />
               </button>
+
+              {/* Indikator titik merah saat ada filter aktif */}
+              {isAnyFilterActive && (
+                <span className="absolute top-1 right-1.5 w-2.5 h-2.5 bg-rose-500 rounded-full border-2 border-white dark:border-[#16171d] pointer-events-none z-20" />
+              )}
 
               <FilterDropdown
                 isOpen={isFilterOpen}
@@ -209,7 +258,7 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
                 showDateFilter={true}
                 showKolFilters={true}
                 isReservasi={true} 
-                campaignOptions={campaignOptions} /* <-- Menggunakan state campaignOptions dinamis */
+                campaignOptions={campaignOptions}
                 statusOptions={[
                   { label: 'Semua Status', value: 'Semua' },
                   { label: 'Success', value: 'Success' },
@@ -221,7 +270,7 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
             <Button
               type="button"
               onClick={handleExportExcel}
-              className="hidden md:flex shrink-0 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm h-10 px-4 shadow-sm"
+              className="hidden md:flex shrink-0 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm h-10 px-4 shadow-sm cursor-pointer"
             >
               <FileSpreadsheet className="w-4 h-4 mr-1.5" />
               <span>Export</span>
@@ -229,13 +278,134 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
           </div>
         </PageHeader>
 
-        <div className="w-full">
+        <div className="w-full overflow-x-auto">
           <ReusableTable
             data={filteredData}
             columns={columns}
             isDarkMode={isDarkMode}
+            renderCardMobile={(item: Reservasi & { kode_referral?: string }, absoluteIndex: number) => (
+              <div key={item.id_order || item.kode_booking || absoluteIndex} className="block md:hidden mb-3">
+                <Card
+                  className={`overflow-hidden rounded-2xl border shadow-sm ${
+                    isDarkMode
+                      ? 'bg-[#16171d] border-[#2e303a] text-white'
+                      : 'bg-white border-slate-200 text-slate-800'
+                  }`}
+                >
+                  {/* Header Card: Nama & Booking + Status */}
+                  <div className="p-3.5 pb-3 flex items-center justify-between border-b border-slate-100 dark:border-[#2e303a]">
+                    <div className="text-left min-w-0 pr-2">
+                      <h4 className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                        {item.nama || '-'}
+                      </h4>
+                      <p className="text-[11px] font-mono text-slate-400 mt-0.5 truncate">
+                        Order: {item.id_order || '-'} • {item.kode_booking || '-'}
+                      </p>
+                    </div>
+
+                    <div className="shrink-0">{renderStatusBadge(item.status)}</div>
+                  </div>
+
+                  <CardContent className="p-3 space-y-3 text-xs">
+                    {/* Highlight Kode Referral & Total Bayar */}
+                    <div
+                      className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
+                        isDarkMode
+                          ? 'bg-[#1f2028] border-[#2e303a]'
+                          : 'bg-slate-50/80 border-slate-100'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+                          <Ticket className="w-4 h-4" />
+                        </div>
+                        <div className="text-left min-w-0">
+                          <span className="text-[9px] text-slate-400 uppercase font-bold tracking-wider block">
+                            KODE REFERRAL
+                          </span>
+                          <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400 block truncate">
+                            {item.kode_referral || '-'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <span className="text-[9px] text-slate-400 uppercase font-bold tracking-wider block">
+                          TOTAL BAYAR
+                        </span>
+                        <span className="font-mono text-xs font-bold text-slate-800 dark:text-white block">
+                          Rp {Number(item.total_bayar || 0).toLocaleString('id-ID')}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Detail KOL, Campaign, Qty & Kedatangan */}
+                    <div className="grid grid-cols-2 gap-2.5 pt-0.5 text-xs text-left">
+                      <div>
+                        <span className="text-[10px] text-slate-400 uppercase font-semibold block">
+                          Nama KOL
+                        </span>
+                        <span className="font-bold text-slate-700 dark:text-slate-200 truncate block mt-0.5">
+                          {item.nama_kol || '-'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 uppercase font-semibold block">
+                          Type Campaign
+                        </span>
+                        <span className="font-bold text-slate-700 dark:text-slate-200 truncate block mt-0.5">
+                          {item.type_kol || '-'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 uppercase font-semibold block">
+                          Email
+                        </span>
+                        <span className="text-slate-600 dark:text-slate-300 truncate block mt-0.5">
+                          {item.email || '-'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 uppercase font-semibold block">
+                          Qty Tiket
+                        </span>
+                        <span className="font-bold text-slate-700 dark:text-slate-200 block mt-0.5">
+                          {item.qty ?? 0}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="pt-1 border-t border-slate-100 dark:border-[#2e303a] flex items-center justify-between text-[11px]">
+                      <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                        <Calendar className="w-3.5 h-3.5" />
+                        <span>Kedatangan:</span>
+                        <strong className="font-mono text-slate-800 dark:text-white">
+                          {item.kedatangan || '-'}
+                        </strong>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            )}
           />
         </div>
+      </div>
+
+      {/* Floating Action Button Export (Mobile) */}
+      <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-3 md:hidden pointer-events-auto">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            handleExportExcel();
+          }}
+          title="Export Reservasi"
+          className="w-14 h-14 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-lg active:scale-95 transition cursor-pointer hover:bg-blue-700"
+        >
+          <FileSpreadsheet className="w-6 h-6" />
+        </button>
       </div>
     </div>
   );

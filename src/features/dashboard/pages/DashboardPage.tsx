@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { 
   Users, 
   Trophy, 
@@ -8,7 +8,8 @@ import {
   Check, 
   Search,
   Calendar,
-  Eye
+  Eye,
+  X
 } from 'lucide-react';
 import { 
   DropdownMenu, 
@@ -21,6 +22,7 @@ import StatsCard from '../../../components/StatsCard';
 import { PageHeader } from '../../../components/ui/PageHeader'; 
 import { campaignService } from '../../campaign/services/campaign.service';
 import { dashboardService } from '../services/dashboard.service';
+import { useDebounce } from '../../../hooks/useDebounce';
 
 interface DashboardPageProps {
   isDarkMode?: boolean;
@@ -31,18 +33,10 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
   const [campaignOptions, setCampaignOptions] = useState<{ label: string; value: string | number }[]>([]);
   const [selectedCampaign, setSelectedCampaign] = useState<string | number>('');
   const [campaignSearchQuery, setCampaignSearchQuery] = useState('');
-  const [debouncedCampaignSearch, setDebouncedCampaignSearch] = useState('');
+  const debouncedCampaignSearch = useDebounce(campaignSearchQuery.trim(), 500);
+  const isSearchingCampaign = campaignSearchQuery.trim() !== debouncedCampaignSearch;
 
   const [dashboardData, setDashboardData] = useState<any>(null);
-
-  // Debounce input pencarian campaign (350ms)
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedCampaignSearch(campaignSearchQuery);
-    }, 350);
-
-    return () => clearTimeout(timer);
-  }, [campaignSearchQuery]);
 
   // Helper untuk format rupiah
   const formatRupiah = (amount: number) => {
@@ -110,9 +104,13 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
     fetchDashboardSummary();
   }, [activeCategory, selectedCampaign]);
 
-  const filteredCampaigns = campaignOptions.filter((opt: any) =>
-    opt.label.toLowerCase().includes(debouncedCampaignSearch.trim().toLowerCase())
-  );
+  const filteredCampaigns = useMemo(() => {
+    const q = debouncedCampaignSearch.toLowerCase();
+    if (!q) return campaignOptions;
+    return campaignOptions.filter((opt: any) =>
+      String(opt.label || '').toLowerCase().includes(q)
+    );
+  }, [campaignOptions, debouncedCampaignSearch]);
 
   const selectedCampaignObj = campaignOptions.find((opt: any) => String(opt.value) === String(selectedCampaign));
 
@@ -220,7 +218,11 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
                 className="p-2 border-b border-slate-200 dark:border-[#2e303a] flex items-center gap-2"
                 onKeyDown={(e) => e.stopPropagation()}
               >
-                <Search className="w-4 h-4 text-slate-400 ml-1 shrink-0" />
+                <Search
+                  className={`w-4 h-4 ml-1 shrink-0 transition-colors ${
+                    isSearchingCampaign ? 'text-emerald-500 animate-pulse' : 'text-slate-400'
+                  }`}
+                />
                 <input
                   type="text"
                   value={campaignSearchQuery}
@@ -230,6 +232,16 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
                   className="w-full bg-transparent outline-none text-sm placeholder-slate-400"
                   autoFocus
                 />
+                {campaignSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setCampaignSearchQuery('')}
+                    title="Hapus pencarian"
+                    className="p-0.5 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
               <div 
                 className="max-h-48 overflow-y-auto p-1 space-y-0.5"
@@ -242,6 +254,7 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
                       onClick={() => {
                         setActiveCategory('event');
                         setSelectedCampaign(opt.value);
+                        setCampaignSearchQuery('');
                       }}
                       className="px-3 py-2 rounded-lg flex items-center justify-between cursor-pointer hover:bg-slate-100 dark:hover:bg-[#262833] text-sm font-semibold"
                     >
