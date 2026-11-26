@@ -17,7 +17,7 @@ import KolDetailModal from './features/kol/components/KolDetailModal';
 export default function App() {
   const [user, setUser] = useState<any>(() => authService.getUser());
   const [activeTab, setActiveTab] = useState<'dashboard' | 'kol' | 'campaign' | 'reservasi'>('dashboard');
-  
+
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => window.innerWidth >= 768);
 
@@ -50,10 +50,15 @@ export default function App() {
 
   if (!user) {
     return (
-      <>
+      <TooltipProvider>
         <Toaster {...customToastOptions} />
-        <LoginPage onLoginSuccess={(userData) => setUser(userData)} />
-      </>
+        <LoginPage
+          onLoginSuccess={(userData) => {
+            setUser(userData);
+            setActiveTab('dashboard');
+          }}
+        />
+      </TooltipProvider>
     );
   }
 
@@ -63,7 +68,7 @@ export default function App() {
 
       {/* Kontainer utama aplikasi: Jika modal form ATAU modal detail aktif, seluruh layout ikut ter-blur */}
       <div className={`min-h-screen flex overflow-x-hidden transition-colors duration-300 ${isDarkMode ? 'dark bg-[#121318] text-white' : 'bg-slate-50 text-slate-800'} ${isModalOpen || isDetailModalOpen ? 'blur-sm brightness-90' : ''}`}>
-        
+
         {/* SIDEBAR */}
         <div className="fixed inset-y-0 left-0 z-40 flex">
           <Sidebar
@@ -74,7 +79,7 @@ export default function App() {
             onCloseMobile={() => setIsSidebarOpen(false)}
             user={user}
             onLogout={handleLogout}
-            isModalOpen={isModalOpen || isDetailModalOpen} 
+            isModalOpen={isModalOpen || isDetailModalOpen}
           />
         </div>
 
@@ -82,7 +87,7 @@ export default function App() {
         <div className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ml-0 ${
           isSidebarOpen ? 'md:ml-60' : 'md:ml-20'
         }`}>
-          
+
           <header className={`sticky top-0 z-30 border-b px-6 py-4 flex items-center justify-between backdrop-blur-md ${
             isDarkMode ? 'bg-[#1f2028]/90 border-[#2e303a]' : 'bg-white/90 border-slate-200'
           }`}>
@@ -109,8 +114,8 @@ export default function App() {
               <h2 className={`text-sm font-bold tracking-widest uppercase transition-colors ${
                 isDarkMode ? 'text-white' : 'text-slate-900'
               }`}>
-                {activeTab === 'dashboard' ? 'Dashboard' : 
-                 activeTab === 'kol' ? 'KOL' : 
+                {activeTab === 'dashboard' ? 'Dashboard' :
+                 activeTab === 'kol' ? 'KOL' :
                  activeTab === 'campaign' ? 'Campaign' : 'Reservasi'}
               </h2>
             </div>
@@ -119,9 +124,9 @@ export default function App() {
           <main className={`flex-1 ${activeTab === 'dashboard' ? 'p-0' : 'pt-3 px-6 pb-6 md:px-8 md:pb-8'}`}>
             {activeTab === 'dashboard' && <DashboardPage isDarkMode={isDarkMode} />}
             {activeTab === 'kol' && (
-              <KolPage 
-                isDarkMode={isDarkMode} 
-                isModalOpen={isModalOpen} 
+              <KolPage
+                isDarkMode={isDarkMode}
+                isModalOpen={isModalOpen}
                 setIsModalOpen={setIsModalOpen}
                 onOpenDetailModal={(username: string) => {
                   setSelectedDetailUsername(username);
@@ -137,7 +142,7 @@ export default function App() {
       </div>
 
       {/* Modal Detail & Log History Global */}
-      <KolDetailModal 
+      <KolDetailModal
         isOpen={isDetailModalOpen}
         onClose={() => {
           setIsDetailModalOpen(false);

@@ -9,9 +9,9 @@ export const authService = {
     const token = response.data.access_token || (response.data as any).token;
     
     if (token) {
-      localStorage.setItem('auth_token', token);
+      sessionStorage.setItem('auth_token', token);
       if (response.data.user) {
-        localStorage.setItem('user', JSON.stringify(response.data.user));
+        sessionStorage.setItem('user', JSON.stringify(response.data.user));
       }
     }
     
@@ -27,7 +27,7 @@ export const authService = {
       if (response.data) {
         // Handle jika struktur dari backend berupa { data: { ... } } atau langsung objek user
         const userData = response.data.data || response.data;
-        localStorage.setItem('user', JSON.stringify(userData));
+        sessionStorage.setItem('user', JSON.stringify(userData));
         return userData;
       }
       return null;
@@ -48,16 +48,16 @@ export const authService = {
   },
 
   clearLocalAuth(): void {
-    localStorage.removeItem('auth_token');
-    localStorage.removeItem('user');
+    sessionStorage.removeItem('auth_token');
+    sessionStorage.removeItem('user');
   },
 
   getToken(): string | null {
-    return localStorage.getItem('auth_token');
+    return sessionStorage.getItem('auth_token');
   },
 
   getUser() {
-    const userStr = localStorage.getItem('user');
+    const userStr = sessionStorage.getItem('user');
     return userStr ? JSON.parse(userStr) : null;
   }
 };

@@ -8,7 +8,6 @@ import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { campaignService } from '../services/campaign.service';
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button';
-import { Switch } from '../../../components/ui/switch';
 import { useDebounce } from '../../../hooks/useDebounce';
 
 // Import komponen modal terpisah
@@ -53,9 +52,18 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
   const filterDropdownRef = useRef<HTMLDivElement | null>(null);
 
   const [selectedCampaignToEdit, setSelectedCampaignToEdit] = useState<Campaign | null>(null);
-
-  const [statusItem, setStatusItem] = useState<Campaign | null>(null);
   const [pendingFormData, setPendingFormData] = useState<Record<string, any> | null>(null);
+
+  const isCampaignActive = (rawStatus: unknown) => {
+    const st = String(rawStatus ?? '').toLowerCase().trim();
+    return (
+      rawStatus === 1 ||
+      rawStatus === '1' ||
+      rawStatus === true ||
+      st === 'active' ||
+      st === 'aktif'
+    );
+  };
 
   // Tutup popover saat klik di luar
   useEffect(() => {
@@ -103,49 +111,6 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
     });
   }, [campaignList, debouncedSearch]);
 
-  const handleToggleStatus = (item: Campaign) => {
-    setStatusItem(item);
-  };
-
-  const handleConfirmToggleStatus = async () => {
-    if (!statusItem) return;
-
-    const targetId = statusItem?.id;
-    if (!targetId) return;
-
-    const rawStatus = statusItem?.status;
-    const isCurrentlyActive =
-      rawStatus === 1 ||
-      rawStatus === '1' ||
-      String(rawStatus).toLowerCase() === 'active' ||
-      String(rawStatus).toLowerCase() === 'aktif';
-
-    const newStatusInt = isCurrentlyActive ? 0 : 1;
-
-    try {
-      await campaignService.updateCampaign(targetId, {
-        campaign_name: statusItem.campaign_name,
-        discount: Number(statusItem.discount ?? 0),
-        status: newStatusInt,
-      });
-
-      await fetchCampaigns({
-        search: debouncedSearch,
-        status: statusFilter,
-      });
-
-      setStatusItem(null);
-    } catch (error: any) {
-      console.error('Gagal mengubah status campaign:', error);
-      setStatusItem(null);
-      toast.error('Gagal menyimpan data', {
-        description:
-          error?.response?.data?.message ||
-          'Terjadi kesalahan saat memperbarui status campaign.',
-      });
-    }
-  };
-
   const handleInitialFormSubmit = async (formData: Record<string, any>) => {
     const finalData = {
       ...formData,
@@ -159,14 +124,7 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
   const handleConfirmSave = async () => {
     if (!pendingFormData) return;
 
-    const rawStatus = pendingFormData.status;
-    const isStatusActive =
-      rawStatus === 'Active' ||
-      rawStatus === '1' ||
-      rawStatus === 1 ||
-      String(rawStatus).toLowerCase() === 'aktif';
-
-    const intStatus = isStatusActive ? 1 : 0;
+    const intStatus = isCampaignActive(pendingFormData.status) ? 1 : 0;
 
     const payload = {
       campaign_name: pendingFormData.campaign_name,
@@ -183,9 +141,15 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
         await campaignService.createCampaign(payload);
       }
 
+      let nextFilter = statusFilter;
+      if (activeEditTarget && intStatus === 0 && statusFilter === 'Active') {
+        nextFilter = 'Semua Status';
+        setStatusFilter('Semua Status');
+      }
+
       await fetchCampaigns({
         search: debouncedSearch,
-        status: statusFilter,
+        status: nextFilter,
       });
 
       toast.success(
@@ -208,6 +172,22 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
       setSelectedCampaignToEdit(null);
       setPendingFormData(null);
     }
+  };
+
+  const renderStatusBadge = (rawStatus: unknown) => {
+    const active = isCampaignActive(rawStatus);
+    return (
+      <span
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border whitespace-nowrap ${
+          active
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-400 dark:border-emerald-800'
+            : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-400 dark:border-rose-800'
+        }`}
+      >
+        <span className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+        {active ? 'Aktif' : 'Nonaktif'}
+      </span>
+    );
   };
 
   const columns = [
@@ -259,29 +239,11 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
     {
       accessorKey: 'status',
       header: () => <div className="text-center">Status</div>,
-      cell: ({ row }: any) => {
-        const rawStatus = row.original?.status;
-        const st = String(rawStatus || '').toLowerCase().trim();
-        const isActive =
-          rawStatus === 1 ||
-          rawStatus === '1' ||
-          st === 'active' ||
-          st === 'aktif';
-
-        return (
-          <div className="flex items-center justify-center">
-            <Switch
-              checked={isActive}
-              onCheckedChange={() => handleToggleStatus(row.original)}
-              style={{
-                backgroundColor: isActive ? '#0d8a6a' : '#e11d48',
-              }}
-              className="cursor-pointer shadow-2xs transition-colors"
-              title={isActive ? 'Nonaktifkan Campaign' : 'Aktifkan Campaign'}
-            />
-          </div>
-        );
-      },
+      cell: ({ row }: any) => (
+        <div className="flex items-center justify-center">
+          {renderStatusBadge(row.original?.status)}
+        </div>
+      ),
       label: 'Status',
     },
     {
@@ -292,12 +254,7 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
           <Badge
             variant="outline"
             onClick={() => {
-              const rawSt = row.original?.status;
-              const isStActive =
-                rawSt === 1 ||
-                rawSt === '1' ||
-                String(rawSt || '').toLowerCase() === 'active' ||
-                String(rawSt || '').toLowerCase() === 'aktif';
+              const isStActive = isCampaignActive(row.original?.status);
 
               setSelectedCampaignToEdit({
                 id: row.original.id,
@@ -592,31 +549,6 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
         onConfirm={handleConfirmSave}
         onCancel={() => setSelectedCampaignToEdit(null)}
         icon={<Save className="w-6 h-6" />}
-        variant="success"
-        isDarkMode={isDarkMode}
-      />
-
-      {/* Dialog Konfirmasi Ubah Status Campaign */}
-      <ConfirmDialog
-        isOpen={Boolean(statusItem)}
-        onOpenChange={(open) => !open && setStatusItem(null)}
-        title="Ubah Status Campaign?"
-        description={
-          <>
-            Apakah Anda yakin ingin mengubah status campaign{' '}
-            <span
-              className={`font-semibold ${
-                isDarkMode ? 'text-emerald-400' : 'text-emerald-600'
-              }`}
-            >
-              {statusItem?.campaign_name}
-            </span>
-            ?
-          </>
-        }
-        confirmText="Ya, Ubah"
-        onConfirm={handleConfirmToggleStatus}
-        icon={<Megaphone className="w-6 h-6" />}
         variant="success"
         isDarkMode={isDarkMode}
       />

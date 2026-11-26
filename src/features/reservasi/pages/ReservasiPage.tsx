@@ -12,6 +12,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { useReservasi } from '@/features/reservasi/hooks/useReservasi';
 import { campaignService } from '@/features/campaign/services/campaign.service';
 import { useDebounce } from '@/hooks/useDebounce';
+import { normalizeIsoDate, toIsoDate } from '@/lib/utils';
 import type { Reservasi } from '@/features/reservasi/types/reservasi.type';
 
 interface ReservasiPageProps {
@@ -25,7 +26,7 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
   const debouncedSearch = useDebounce(inputValue.trim(), 500);
   const isDebouncing = inputValue.trim() !== debouncedSearch;
   const [isFilterOpen, setIsFilterOpen] = useState(false);
-  
+
   const [statusFilter, setStatusFilter] = useState('Semua');
   const [startDateFilter, setStartDateFilter] = useState('');
   const [endDateFilter, setEndDateFilter] = useState('');
@@ -33,16 +34,17 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
 
   // State untuk menampung opsi campaign dinamis dari database/API
   const [campaignOptions, setCampaignOptions] = useState<{ label: string; value: string }[]>([
-    { label: 'Memuat tipe campaign...', value: '' }
+    { label: 'Semua Type Campaign', value: '' },
+    { label: 'Reguler', value: 'Reguler' },
   ]);
 
-  // Fetch Campaign Dinamis agar campaign seperti "test" ikut muncul
+  // Fetch Campaign Dinamis
   useEffect(() => {
     const fetchCampaigns = async () => {
       try {
         const response = await campaignService.getAllCampaigns();
         const rawData = Array.isArray(response) ? response : (response as any)?.data || [];
-        
+
         const activeCampaigns = rawData.filter((item: any) => {
           const statusVal = item.status;
           const statusStr = String(statusVal || '').toLowerCase().trim();
@@ -54,14 +56,13 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
           value: item.campaign_name || item.name || item.title,
         }));
 
-        // Gabungkan opsi default "Semua Type Campaign", "Reguler", dan data dari API secara unik
         const uniqueCampaigns = Array.from(
           new Map(
             [
               { label: 'Semua Type Campaign', value: '' },
               { label: 'Reguler', value: 'Reguler' },
-              ...formatted
-            ].map(item => [item.value.toLowerCase(), item])
+              ...formatted,
+            ].map((item) => [item.value.toLowerCase(), item])
           ).values()
         );
 
@@ -73,7 +74,6 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
         setCampaignOptions([
           { label: 'Semua Type Campaign', value: '' },
           { label: 'Reguler', value: 'Reguler' },
-          { label: 'Helloween', value: 'Helloween' },
         ]);
       }
     };
@@ -82,36 +82,70 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
   }, []);
 
   useEffect(() => {
-    refetch({ 
-      search: debouncedSearch, 
-      status: statusFilter === 'Semua' ? undefined : statusFilter, 
-      startDate: startDateFilter, 
-      endDate: endDateFilter,
-      type_kol: typeCampaignFilter || undefined, 
+    refetch({
+      search: debouncedSearch,
+      status: statusFilter === 'Semua' ? undefined : statusFilter,
+      start_date: startDateFilter || undefined,
+      end_date: (endDateFilter || startDateFilter) || undefined,
+      startDate: startDateFilter || undefined,
+      endDate: (endDateFilter || startDateFilter) || undefined,
+      type_kol: typeCampaignFilter || undefined,
     } as any);
   }, [debouncedSearch, statusFilter, startDateFilter, endDateFilter, typeCampaignFilter, refetch]);
 
   const filteredData = useMemo(() => {
-    if (!debouncedSearch) return reservasis;
-    const q = debouncedSearch.toLowerCase();
+    const rangeStart = startDateFilter;
+    const rangeEnd = endDateFilter || startDateFilter;
+
     return reservasis.filter((item: Reservasi & { kode_referral?: string }) => {
-      const searchableText = [
-        item.id_order,
-        item.kode_booking,
-        item.nama,
-        item.email,
-        item.kode_referral,
-        item.nama_kol,
-        item.type_kol,
-        item.kedatangan,
-        item.status,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return searchableText.includes(q);
+      // Filter rentang tanggal kedatangan (client-side fallback)
+      if (rangeStart) {
+        const normalizedDate = normalizeIsoDate(item.kedatangan);
+
+        if (!normalizedDate || normalizedDate < rangeStart || normalizedDate > rangeEnd) {
+          return false;
+        }
+      }
+
+      // Filter Type Campaign
+      if (typeCampaignFilter) {
+        const itemType = String(item.type_kol || '').toLowerCase().trim();
+        if (itemType !== typeCampaignFilter.toLowerCase().trim()) {
+          return false;
+        }
+      }
+
+      // Filter Status
+      if (statusFilter && statusFilter !== 'Semua') {
+        const itemStatus = String(item.status || '').toLowerCase().trim();
+        if (itemStatus !== statusFilter.toLowerCase().trim()) {
+          return false;
+        }
+      }
+
+      // Filter Search
+      if (debouncedSearch) {
+        const q = debouncedSearch.toLowerCase();
+        const searchableText = [
+          item.id_order,
+          item.kode_booking,
+          item.nama,
+          item.email,
+          item.kode_referral,
+          item.nama_kol,
+          item.type_kol,
+          item.kedatangan,
+          item.status,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!searchableText.includes(q)) return false;
+      }
+
+      return true;
     });
-  }, [reservasis, debouncedSearch]);
+  }, [reservasis, startDateFilter, endDateFilter, typeCampaignFilter, statusFilter, debouncedSearch]);
 
   const handleExportExcel = () => {
     try {
@@ -132,7 +166,7 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
       const worksheet = XLSX.utils.json_to_sheet(worksheetData);
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, 'Data Reservasi');
-      XLSX.writeFile(workbook, `Data_Reservasi_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      XLSX.writeFile(workbook, `Data_Reservasi_${toIsoDate(new Date())}.xlsx`);
       toast.success('Berhasil!', { description: 'File Excel reservasi berhasil didownload.' });
     } catch (error) {
       toast.error('Gagal!', { description: 'Terjadi kesalahan saat mengeksport data.' });
@@ -162,29 +196,29 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
     { accessorKey: 'kode_booking', header: () => <div className="text-center">Kode Booking</div>, cell: ({ row }: any) => <div className="text-center"><span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 px-2 py-1 rounded border border-emerald-200 dark:border-emerald-900">{row.original.kode_booking}</span></div>, label: 'Kode Booking' },
     { accessorKey: 'nama', header: () => <div className="text-left -ml-2">Nama</div>, cell: ({ row }: any) => <div className="text-left -ml-2 font-medium text-slate-800 dark:text-white">{row.original.nama}</div>, label: 'Nama' },
     { accessorKey: 'email', header: () => <div className="text-left -ml-2">Email</div>, cell: ({ row }: any) => <div className="text-left -ml-2 text-slate-600 dark:text-slate-400">{row.original.email}</div>, label: 'Email' },
-    { 
-      accessorKey: 'kode_referral', 
-      header: () => <div className="text-center">Kode Referral</div>, 
+    {
+      accessorKey: 'kode_referral',
+      header: () => <div className="text-center">Kode Referral</div>,
       cell: ({ row }: any) => (
         <div className="text-center">
           <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 px-2 py-1 rounded border border-emerald-200 dark:border-emerald-900">
             {row.original.kode_referral || '-'}
           </span>
         </div>
-      ), 
-      label: 'Kode Referral' 
+      ),
+      label: 'Kode Referral',
     },
     { accessorKey: 'nama_kol', header: () => <div className="text-left -ml-2">Nama KOL</div>, cell: ({ row }: any) => <div className="text-left -ml-2 font-medium text-slate-700 dark:text-slate-300">{row.original.nama_kol}</div>, label: 'Nama KOL' },
     { accessorKey: 'type_kol', header: () => <div className="text-center">Type Campaign</div>, cell: ({ row }: any) => <div className="text-center"><Badge variant="outline" className="text-[11px]">{row.original.type_kol}</Badge></div>, label: 'Type Campaign' },
     { accessorKey: 'total_bayar', header: () => <div className="text-right">Total Bayar</div>, cell: ({ row }: any) => <div className="text-right font-mono text-slate-800 dark:text-white">Rp {Number(row.original.total_bayar || 0).toLocaleString('id-ID')}</div>, label: 'Total Bayar' },
     { accessorKey: 'qty', header: () => <div className="text-center">Qty</div>, cell: ({ row }: any) => <div className="text-center font-semibold">{row.original.qty}</div>, label: 'Qty' },
     { accessorKey: 'kedatangan', header: () => <div className="text-center">Kedatangan</div>, cell: ({ row }: any) => <div className="text-center font-mono text-xs">{row.original.kedatangan}</div>, label: 'Kedatangan' },
-    { 
-      accessorKey: 'status', 
-      header: () => <div className="text-center">Status</div>, 
+    {
+      accessorKey: 'status',
+      header: () => <div className="text-center">Status</div>,
       cell: ({ row }: any) => <div className="flex items-center justify-center">{renderStatusBadge(row.original.status)}</div>,
-      label: 'Status' 
-    }
+      label: 'Status',
+    },
   ];
 
   const isAnyFilterActive =
@@ -197,7 +231,7 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
     <div className="space-y-6 pb-24 md:pb-6 relative z-10 overflow-visible text-sm">
       <div className={`w-full rounded-t-2xl shadow-sm border overflow-visible transition-colors duration-300 ${isDarkMode ? 'bg-[#1f2028] border-[#2e303a] text-white' : 'bg-white border-slate-200 text-slate-800'}`}>
         
-        <PageHeader 
+        <PageHeader
           icon={<CalendarCheck className="w-5 h-5" />}
           title="Data Reservasi"
           isDarkMode={isDarkMode}
@@ -257,7 +291,7 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
                 isDarkMode={isDarkMode}
                 showDateFilter={true}
                 showKolFilters={true}
-                isReservasi={true} 
+                isReservasi={true}
                 campaignOptions={campaignOptions}
                 statusOptions={[
                   { label: 'Semua Status', value: 'Semua' },
