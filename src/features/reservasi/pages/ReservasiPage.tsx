@@ -149,21 +149,43 @@ export default function ReservasiPage({ isDarkMode = false }: ReservasiPageProps
 
   const handleExportExcel = () => {
     try {
+      if (filteredData.length === 0) {
+        toast.error('Gagal Export!', { description: 'Tidak ada data reservasi yang tersedia untuk diexport.' });
+        return;
+      }
+
       const worksheetData = filteredData.map((item: Reservasi & { kode_referral?: string }, index: number) => ({
         No: index + 1,
-        'ID Order': item.id_order,
-        'Kode Booking': item.kode_booking,
-        Nama: item.nama,
-        Email: item.email,
+        'ID Order': item.id_order || '-',
+        'Kode Booking': item.kode_booking || '-',
+        Nama: item.nama || '-',
+        Email: item.email || '-',
         'Kode Referral': item.kode_referral || '-',
-        'Nama KOL': item.nama_kol,
-        'Type Campaign': item.type_kol,
-        'Total Bayar': item.total_bayar,
-        Qty: item.qty,
-        Kedatangan: item.kedatangan,
-        Status: item.status,
+        'Nama KOL': item.nama_kol || '-',
+        'Type Campaign': item.type_kol || '-',
+        'Total Bayar': Number(item.total_bayar || 0),
+        Qty: Number(item.qty || 0),
+        Kedatangan: normalizeIsoDate(item.kedatangan) || item.kedatangan || '-',
+        Status: item.status || '-',
       }));
+
       const worksheet = XLSX.utils.json_to_sheet(worksheetData);
+
+      // Atur lebar setiap kolom secara otomatis berdasarkan header & isi terpanjang
+      if (worksheetData.length > 0) {
+        const columnKeys = Object.keys(worksheetData[0]);
+        worksheet['!cols'] = columnKeys.map((key) => {
+          const maxContentLength = worksheetData.reduce((maxLen, row) => {
+            const val = row[key as keyof typeof row] !== null && row[key as keyof typeof row] !== undefined
+              ? String(row[key as keyof typeof row])
+              : '';
+            return Math.max(maxLen, val.length);
+          }, key.length);
+
+          return { wch: maxContentLength + 4 };
+        });
+      }
+
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, 'Data Reservasi');
       XLSX.writeFile(workbook, `Data_Reservasi_${toIsoDate(new Date())}.xlsx`);

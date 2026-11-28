@@ -419,13 +419,13 @@ export default function KolPage({
         const worksheetData = filteredData.map((item, index) => {
           const rowObj: Record<string, any> = { No: index + 1 };
 
-          if (columnVisibility['referral_code']) rowObj['Kode Referral'] = item.referral_code || item.kode_referral || '';
-          if (columnVisibility['name']) rowObj['Nama KOL'] = item.name || item.nama_kol || '';
-          if (columnVisibility['username']) rowObj['Username'] = item.username || '';
-          if (columnVisibility['whatsapp']) rowObj['No. WhatsApp'] = item.whatsapp || '';
-          if (columnVisibility['city_name']) rowObj['Kota Asal'] = item.city_name || item.kota_asal || '';
-          if (columnVisibility['province_name']) rowObj['Provinsi'] = item.province_name || item.provinsi || '';
-          if (columnVisibility['type']) rowObj['Tipe Campaign'] = item.type || item.tipe_kol || '';
+          if (columnVisibility['referral_code']) rowObj['Kode Referral'] = item.referral_code || item.kode_referral || '-';
+          if (columnVisibility['name']) rowObj['Nama KOL'] = item.name || item.nama_kol || '-';
+          if (columnVisibility['username']) rowObj['Username'] = item.username || '-';
+          if (columnVisibility['whatsapp']) rowObj['No. WhatsApp'] = item.whatsapp ? String(item.whatsapp) : '-';
+          if (columnVisibility['city_name']) rowObj['Kota Asal'] = item.city_name || item.kota_asal || '-';
+          if (columnVisibility['province_name']) rowObj['Provinsi'] = item.province_name || item.provinsi || '-';
+          if (columnVisibility['type']) rowObj['Tipe Campaign'] = item.type || item.tipe_kol || '-';
           if (columnVisibility['campaign_start_date']) rowObj['Campaign Start Date'] = normalizeIsoDate(item.campaign_start_date) || '-';
           if (columnVisibility['campaign_end_date']) rowObj['Campaign End Date'] = normalizeIsoDate(item.campaign_end_date) || '-';
           if (columnVisibility['status']) rowObj['Status'] = isKolActive(item.status) ? 'Aktif' : 'Nonaktif';
@@ -434,6 +434,20 @@ export default function KolPage({
         });
 
         const worksheet = XLSX.utils.json_to_sheet(worksheetData);
+
+        // Atur lebar setiap kolom secara otomatis berdasarkan header & isi terpanjang
+        if (worksheetData.length > 0) {
+          const columnKeys = Object.keys(worksheetData[0]);
+          worksheet['!cols'] = columnKeys.map((key) => {
+            const maxContentLength = worksheetData.reduce((maxLen, row) => {
+              const val = row[key] !== null && row[key] !== undefined ? String(row[key]) : '';
+              return Math.max(maxLen, val.length);
+            }, key.length);
+
+            return { wch: maxContentLength + 4 };
+          });
+        }
+
         const workbook = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(workbook, worksheet, 'Master KOL');
         XLSX.writeFile(workbook, `Master_KOL_${toIsoDate(new Date())}.xlsx`);
