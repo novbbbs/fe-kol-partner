@@ -74,14 +74,14 @@ export default function KolPage({
   const [columnVisibility, setColumnVisibility] = useState<Record<string, boolean>>({
     referral_code: true,
     name: true,
-    username: true,
+    username: false,
     whatsapp: true,
-    city_name: true,
-    province_name: true,
+    city_name: false,
+    province_name: false,
     type: true,
     campaign_start_date: true,
     campaign_end_date: true,
-    status: true,
+    status: false,
   });
 
   const [provinceOptions, setProvinceOptions] = useState<{ label: string; value: string | number }[]>([

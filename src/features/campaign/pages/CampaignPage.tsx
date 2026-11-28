@@ -38,6 +38,12 @@ const formatRupiah = (amount: number) =>
     maximumFractionDigits: 0,
   }).format(amount);
 
+const parseDiscountValue = (raw: unknown): number => {
+  if (typeof raw === 'number') return raw;
+  const digitsOnly = String(raw ?? '').replace(/\D/g, '');
+  return digitsOnly ? Number(digitsOnly) : 0;
+};
+
 export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) {
   const [campaignList, setCampaignList] = useState<Campaign[]>([]);
   const [inputValue, setInputValue] = useState('');
@@ -114,7 +120,7 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
   const handleInitialFormSubmit = async (formData: Record<string, any>) => {
     const finalData = {
       ...formData,
-      discount: Number(formData.discount || 0),
+      discount: parseDiscountValue(formData.discount),
       status: selectedCampaignToEdit ? formData.status : 'Active',
     };
     setPendingFormData(finalData);
@@ -128,7 +134,7 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
 
     const payload = {
       campaign_name: pendingFormData.campaign_name,
-      discount: Number(pendingFormData.discount || 0),
+      discount: parseDiscountValue(pendingFormData.discount),
       status: intStatus,
     };
 
@@ -538,7 +544,7 @@ export default function CampaignPage({ isDarkMode = false }: CampaignPageProps) 
                 {' '}
                 dengan potongan harga{' '}
                 <span className="font-semibold text-emerald-600">
-                  {formatRupiah(Number(pendingFormData.discount || 0))}
+                  {formatRupiah(parseDiscountValue(pendingFormData.discount))}
                 </span>
               </>
             )}

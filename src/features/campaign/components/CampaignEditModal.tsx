@@ -12,6 +12,12 @@ interface CampaignEditModalProps {
   isDarkMode: boolean;
 }
 
+const formatThousandSeparator = (raw: string | number): string => {
+  const digits = String(raw ?? '').replace(/\D/g, '');
+  if (!digits) return '';
+  return Number(digits).toLocaleString('id-ID');
+};
+
 export default function CampaignEditModal({
   isOpen,
   onClose,
@@ -28,7 +34,7 @@ export default function CampaignEditModal({
       setCampaignName(initialData.campaign_name || '');
       setDiscount(
         initialData.discount !== undefined && initialData.discount !== null
-          ? String(initialData.discount)
+          ? formatThousandSeparator(initialData.discount)
           : '0'
       );
 
@@ -51,10 +57,12 @@ export default function CampaignEditModal({
     e.preventDefault();
     if (!campaignName.trim()) return;
 
+    const numericDiscount = Number(discount.replace(/\D/g, '') || 0);
+
     onSubmitSuccess({
       ...initialData,
       campaign_name: campaignName.trim(),
-      discount: Number(discount || 0),
+      discount: numericDiscount,
       status: isActive ? 'Active' : 'Non Active',
     });
   };
@@ -142,10 +150,10 @@ export default function CampaignEditModal({
                     required
                     value={discount}
                     onChange={(e) =>
-                      setDiscount(e.target.value.replace(/\D/g, ''))
+                      setDiscount(formatThousandSeparator(e.target.value))
                     }
-                    placeholder="Contoh: 20000"
-                    className={`w-full px-3.5 py-2.5 text-sm rounded-xl border outline-none transition ${
+                    placeholder="Contoh: 20.000"
+                    className={`w-full px-3.5 py-2.5 text-sm rounded-xl border outline-none transition tabular-nums ${
                       isDarkMode
                         ? 'bg-[#16171d] border-[#2e303a] text-white focus:border-emerald-500'
                         : 'bg-white border-slate-200 text-slate-800 focus:border-emerald-500'

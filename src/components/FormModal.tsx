@@ -27,7 +27,7 @@ import {
 export interface FieldConfig {
   name: string;
   label: string;
-  type?: 'text' | 'select' | 'date' | 'number-only' | 'textarea' | 'switch';
+  type?: 'text' | 'select' | 'date' | 'number-only' | 'currency' | 'textarea' | 'switch';
   options?: any[];
   placeholder?: string;
   required?: boolean;
@@ -64,6 +64,12 @@ function isTruthyStatus(val: any): boolean {
     String(val || '').toLowerCase().trim() === 'active' ||
     String(val || '').toLowerCase().trim() === 'aktif'
   );
+}
+
+function formatThousandSeparator(val: any): string {
+  const digits = String(val ?? '').replace(/\D/g, '');
+  if (!digits) return '';
+  return Number(digits).toLocaleString('id-ID');
 }
 
 /* =========================================================
@@ -363,15 +369,27 @@ export default function FormModal({
     setValidationError(null);
 
     if (initialData) {
-      setFormData({ ...initialData });
+      const hydratedData: Record<string, any> = { ...initialData };
+      fields.forEach((field) => {
+        if (field.type === 'currency' && hydratedData[field.name] !== undefined && hydratedData[field.name] !== null) {
+          hydratedData[field.name] = formatThousandSeparator(hydratedData[field.name]);
+        }
+      });
+      setFormData(hydratedData);
     } else {
       const initialValues: Record<string, any> = {};
 
       fields.forEach((field) => {
         if (field.defaultValue !== undefined) {
-          initialValues[field.name] = field.defaultValue;
+          initialValues[field.name] =
+            field.type === 'currency'
+              ? formatThousandSeparator(field.defaultValue)
+              : field.defaultValue;
         } else if (field.value !== undefined) {
-          initialValues[field.name] = field.value;
+          initialValues[field.name] =
+            field.type === 'currency'
+              ? formatThousandSeparator(field.value)
+              : field.value;
         } else if (field.type === 'switch') {
           initialValues[field.name] = 1;
         } else {
@@ -395,7 +413,12 @@ export default function FormModal({
     setValidationError(null);
     let newValue = value;
 
-    if (
+    if (field.type === 'currency') {
+      const rawDigits = String(newValue).replace(/\D/g, '');
+      const maxLen = field.maxLength || 15;
+      const trimmedDigits = rawDigits.slice(0, maxLen);
+      newValue = formatThousandSeparator(trimmedDigits);
+    } else if (
       field.type === 'number-only' ||
       field.name === 'whatsapp'
     ) {
@@ -434,9 +457,18 @@ export default function FormModal({
       return;
     }
 
+    // Bersihkan pemisah titik untuk field bertipe 'currency' sebelum dikirim ke parent
+    const sanitizedFormData: Record<string, any> = { ...formData };
+    fields.forEach((field) => {
+      if (field.type === 'currency') {
+        const rawDigits = String(sanitizedFormData[field.name] ?? '').replace(/\D/g, '');
+        sanitizedFormData[field.name] = rawDigits ? Number(rawDigits) : 0;
+      }
+    });
+
     try {
       setIsSubmitting(true);
-      await onSubmitSuccess(formData);
+      await onSubmitSuccess(sanitizedFormData);
       setIsSubmitting(false);
     } catch (error: any) {
       console.error('Gagal menyimpan form:', error);
@@ -668,6 +700,7 @@ export default function FormModal({
                           type="text"
                           inputMode={
                             field.type === 'number-only' ||
+                            field.type === 'currency' ||
                             field.name === 'whatsapp'
                               ? 'numeric'
                               : 'text'
@@ -685,6 +718,8 @@ export default function FormModal({
                             `Masukkan ${field.label}`
                           }
                           className={`w-full h-10 px-3.5 rounded-lg border text-sm outline-none transition font-medium ${
+                            field.type === 'currency' ? 'tabular-nums' : ''
+                          } ${
                             isDisabled
                               ? disabledInputClass
                               : activeInputClass

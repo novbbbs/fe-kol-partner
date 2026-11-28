@@ -38,9 +38,15 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
 
   const [dashboardData, setDashboardData] = useState<any>(null);
 
+  // Helper format angka ribuan dengan titik (contoh: 1015 -> 1.015, 14080 -> 14.080)
+  const formatNumber = (value: unknown) => {
+    const num = Number(value ?? 0);
+    return Number.isFinite(num) ? num.toLocaleString('id-ID') : '0';
+  };
+
   // Helper untuk format rupiah
   const formatRupiah = (amount: number) => {
-    return `Rp ${amount.toLocaleString('id-ID')}`;
+    return `Rp ${formatNumber(amount)}`;
   };
 
   // 1. Fetch Campaign Menggunakan campaignService Modular
@@ -141,30 +147,30 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
   });
 
   const topKolData = activeTopKol.map((item: any, index: number) => {
-    const visitorCount = item.total_visitor ?? 0;
+    const visitorCount = Number(item.total_visitor ?? 0);
     const revValue = visitorCount * 30000;
     return {
       id: item.id || index + 1,
       nama_kol: item.nama_kol || item.name || 'Influencer',
       username: item.username || 'username',
       kota_asal: item.kota_asal || item.city_name || 'Kota',
-      total_tiket: visitorCount,
+      total_tiket: formatNumber(visitorCount),
       revenue: formatRupiah(revValue),
-      reservasi: item.total_reservasi || 0,
+      reservasi: formatNumber(item.total_reservasi || 0),
     };
   });
 
   // --- FILTER TOP 5 CITY ---
   const rawTopCity = dashboardData?.top_5_city || [];
   const topCityList = rawTopCity.map((item: any, index: number) => {
-    const visitorVal = item.total_visitor || (item.total_kol * 650);
+    const visitorVal = Number(item.total_visitor || (item.total_kol * 650));
     const revValue = visitorVal * 30000;
     return {
       rank: index + 1,
       city: item.city_name || item.kota_asal || 'Kota',
       province: item.province_name || 'Jawa Timur',
-      kol: item.total_kol || 0,
-      visitor: visitorVal,
+      kol: formatNumber(item.total_kol || 0),
+      visitor: formatNumber(visitorVal),
       revenue: formatRupiah(revValue)
     };
   });
@@ -279,7 +285,7 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
           <div className="border-0 md:border md:border-slate-200 md:dark:border-[#2e303a] md:rounded-xl overflow-hidden shadow-2xs">
             <StatsCard
               title="Total KOL"
-              value={`${totalKolAktif} / ${totalKolPotensial}`}
+              value={`${formatNumber(totalKolAktif)} / ${formatNumber(totalKolPotensial)}`}
               icon={<Users className="w-3.5 h-3.5" />}
               iconBgColor="bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600"
               footerText=""
@@ -291,7 +297,7 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
           <div className="border-0 md:border md:border-slate-200 md:dark:border-[#2e303a] md:rounded-xl overflow-hidden shadow-2xs">
             <StatsCard
               title="Total Reservasi"
-              value={`${totalReservasiAktif} / ${totalReservasiPotensial}`}
+              value={`${formatNumber(totalReservasiAktif)} / ${formatNumber(totalReservasiPotensial)}`}
               icon={<Calendar className="w-3.5 h-3.5" />}
               iconBgColor="bg-amber-50 dark:bg-amber-950/50 text-amber-600"
               footerText=""
@@ -303,7 +309,7 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
           <div className="border-0 md:border md:border-slate-200 md:dark:border-[#2e303a] md:rounded-xl overflow-hidden shadow-2xs">
             <StatsCard
               title="Total Visitor"
-              value={`${totalVisitorAktif} / ${totalVisitorPotensial}`}
+              value={`${formatNumber(totalVisitorAktif)} / ${formatNumber(totalVisitorPotensial)}`}
               icon={<Eye className="w-3.5 h-3.5" />}
               iconBgColor="bg-blue-50 dark:bg-blue-950/50 text-blue-600"
               footerText=""
@@ -405,7 +411,7 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
                     <th className="py-2.5 px-1.5 sm:px-2">Kota Asal</th>
                     <th className="py-2.5 px-1 sm:px-1.5 text-center whitespace-nowrap">KOL</th>
                     <th className="py-2.5 px-1 sm:px-1.5 text-center whitespace-nowrap">Vis</th>
-                    <th className="py-2.5 px-2 sm:px-2.5 text-right whitespace-nowrap">Total Tiket</th>
+                    <th className="py-2.5 px-2 sm:px-2.5 text-right whitespace-nowrap">Pendapatan</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-[#2e303a]">

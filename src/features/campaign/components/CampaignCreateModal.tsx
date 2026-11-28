@@ -26,8 +26,8 @@ export default function CampaignCreateModal({
       {
         name: 'discount',
         label: 'Potongan Harga (Rp)',
-        type: 'number-only',
-        placeholder: 'Contoh: 20000',
+        type: 'currency',
+        placeholder: 'Contoh: 20.000',
         defaultValue: 0,
         required: true
       }
