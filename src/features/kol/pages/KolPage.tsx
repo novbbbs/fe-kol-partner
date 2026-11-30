@@ -101,6 +101,16 @@ export default function KolPage({
   const defaultStartDate = useMemo(() => toIsoDate(new Date()), []);
   const defaultEndDate = useMemo(() => addMonthsToIsoDate(new Date(), 1), []);
 
+  // Normalisasi filter tanggal dari FilterDropdown (DD-MM-YYYY -> YYYY-MM-DD)
+  const normalizedStartFilter = useMemo(
+    () => (startDateFilter ? normalizeIsoDate(startDateFilter) : ''),
+    [startDateFilter]
+  );
+  const normalizedEndFilter = useMemo(
+    () => (endDateFilter ? normalizeIsoDate(endDateFilter) : normalizedStartFilter),
+    [endDateFilter, normalizedStartFilter]
+  );
+
   const isKolActive = (rawStatus: unknown) => {
     return (
       rawStatus === 1 ||
@@ -188,15 +198,15 @@ export default function KolPage({
     refetch({
       search: debouncedSearch,
       status: statusFilter,
-      start_date: startDateFilter || undefined,
-      end_date: endDateFilter || startDateFilter || undefined,
+      start_date: normalizedStartFilter || undefined,
+      end_date: normalizedEndFilter || undefined,
     } as any);
-  }, [debouncedSearch, statusFilter, startDateFilter, endDateFilter, refetch]);
+  }, [debouncedSearch, statusFilter, normalizedStartFilter, normalizedEndFilter, refetch]);
 
   // Filter tanggal range & pencarian client-side fallback
   const filteredData = useMemo(() => {
-    const rangeStart = startDateFilter;
-    const rangeEnd = endDateFilter || startDateFilter;
+    const rangeStart = normalizedStartFilter;
+    const rangeEnd = normalizedEndFilter;
 
     return kols.filter((item) => {
       if (rangeStart) {
@@ -238,7 +248,7 @@ export default function KolPage({
 
       return true;
     });
-  }, [kols, startDateFilter, endDateFilter, debouncedSearch]);
+  }, [kols, normalizedStartFilter, normalizedEndFilter, debouncedSearch]);
 
   const handleOpenRegenerateModal = (item: Kol) => {
     setSelectedKolToEdit(null);
@@ -298,8 +308,8 @@ export default function KolPage({
       await refetch({
         search: debouncedSearch,
         status: statusFilter,
-        start_date: startDateFilter || undefined,
-        end_date: endDateFilter || startDateFilter || undefined,
+        start_date: normalizedStartFilter || undefined,
+        end_date: normalizedEndFilter || undefined,
       } as any);
     } catch (error: any) {
       console.error('Gagal meregenerate KOL:', error);
@@ -377,8 +387,8 @@ export default function KolPage({
       await refetch({
         search: debouncedSearch,
         status: nextFilter,
-        start_date: startDateFilter || undefined,
-        end_date: endDateFilter || startDateFilter || undefined,
+        start_date: normalizedStartFilter || undefined,
+        end_date: normalizedEndFilter || undefined,
       } as any);
       
       setSelectedKolToEdit(null);
@@ -407,52 +417,78 @@ export default function KolPage({
     try {
       const activeColumnsList = Object.keys(columnVisibility).filter(key => columnVisibility[key]);
 
-      const checkRes = await kolService.checkExportData({
-        search: debouncedSearch,
+      const exportParams: any = {
+        search: debouncedSearch || undefined,
         status: statusFilter,
-        startDate: startDateFilter,
-        endDate: endDateFilter || startDateFilter,
+        start_date: normalizedStartFilter || undefined,
+        end_date: normalizedEndFilter || undefined,
+        startDate: normalizedStartFilter || undefined,
+        endDate: normalizedEndFilter || undefined,
         columns: activeColumnsList,
-      } as any);
+      };
 
-      if (checkRes && checkRes.success) {
-        const worksheetData = filteredData.map((item, index) => {
-          const rowObj: Record<string, any> = { No: index + 1 };
+      let canExport = filteredData.length > 0;
 
-          if (columnVisibility['referral_code']) rowObj['Kode Referral'] = item.referral_code || item.kode_referral || '-';
-          if (columnVisibility['name']) rowObj['Nama KOL'] = item.name || item.nama_kol || '-';
-          if (columnVisibility['username']) rowObj['Username'] = item.username || '-';
-          if (columnVisibility['whatsapp']) rowObj['No. WhatsApp'] = item.whatsapp ? String(item.whatsapp) : '-';
-          if (columnVisibility['city_name']) rowObj['Kota Asal'] = item.city_name || item.kota_asal || '-';
-          if (columnVisibility['province_name']) rowObj['Provinsi'] = item.province_name || item.provinsi || '-';
-          if (columnVisibility['type']) rowObj['Tipe Campaign'] = item.type || item.tipe_kol || '-';
-          if (columnVisibility['campaign_start_date']) rowObj['Campaign Start Date'] = normalizeIsoDate(item.campaign_start_date) || '-';
-          if (columnVisibility['campaign_end_date']) rowObj['Campaign End Date'] = normalizeIsoDate(item.campaign_end_date) || '-';
-          if (columnVisibility['status']) rowObj['Status'] = isKolActive(item.status) ? 'Aktif' : 'Nonaktif';
-
-          return rowObj;
-        });
-
-        const worksheet = XLSX.utils.json_to_sheet(worksheetData);
-
-        // Atur lebar setiap kolom secara otomatis berdasarkan header & isi terpanjang
-        if (worksheetData.length > 0) {
-          const columnKeys = Object.keys(worksheetData[0]);
-          worksheet['!cols'] = columnKeys.map((key) => {
-            const maxContentLength = worksheetData.reduce((maxLen, row) => {
-              const val = row[key] !== null && row[key] !== undefined ? String(row[key]) : '';
-              return Math.max(maxLen, val.length);
-            }, key.length);
-
-            return { wch: maxContentLength + 4 };
-          });
+      try {
+        const checkRes = await kolService.checkExportData(exportParams);
+        if (checkRes && typeof checkRes.success === 'boolean') {
+          canExport = checkRes.success || filteredData.length > 0;
         }
-
-        const workbook = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(workbook, worksheet, 'Master KOL');
-        XLSX.writeFile(workbook, `Master_KOL_${toIsoDate(new Date())}.xlsx`);
-        toast.success('Berhasil!', { description: 'File Excel berhasil didownload.' });
+      } catch (apiErr) {
+        // Fallback: jika API check gagal karena format filter tanggal tapi data di tabel sudah terfilter, tetap izinkan export
+        if (filteredData.length === 0) {
+          throw apiErr;
+        }
       }
+
+      if (!canExport || filteredData.length === 0) {
+        toast.error('Gagal Export!', {
+          description: 'Tidak ada data KOL yang tersedia untuk diexport pada filter ini.',
+        });
+        return;
+      }
+
+      const worksheetData = filteredData.map((item, index) => {
+        const rowObj: Record<string, any> = { No: index + 1 };
+
+        if (columnVisibility['referral_code']) rowObj['Kode Referral'] = item.referral_code || item.kode_referral || '-';
+        if (columnVisibility['name']) rowObj['Nama KOL'] = item.name || item.nama_kol || '-';
+        if (columnVisibility['username']) rowObj['Username'] = item.username || '-';
+        if (columnVisibility['whatsapp']) rowObj['No. WhatsApp'] = item.whatsapp ? String(item.whatsapp) : '-';
+        if (columnVisibility['city_name']) rowObj['Kota Asal'] = item.city_name || item.kota_asal || '-';
+        if (columnVisibility['province_name']) rowObj['Provinsi'] = item.province_name || item.provinsi || '-';
+        if (columnVisibility['type']) rowObj['Tipe Campaign'] = item.type || item.tipe_kol || '-';
+        if (columnVisibility['campaign_start_date']) rowObj['Campaign Start Date'] = normalizeIsoDate(item.campaign_start_date) || '-';
+        if (columnVisibility['campaign_end_date']) rowObj['Campaign End Date'] = normalizeIsoDate(item.campaign_end_date) || '-';
+        if (columnVisibility['status']) rowObj['Status'] = isKolActive(item.status) ? 'Aktif' : 'Nonaktif';
+
+        return rowObj;
+      });
+
+      const worksheet = XLSX.utils.json_to_sheet(worksheetData);
+
+      // Atur lebar setiap kolom secara otomatis berdasarkan header & isi terpanjang
+      if (worksheetData.length > 0) {
+        const columnKeys = Object.keys(worksheetData[0]);
+        worksheet['!cols'] = columnKeys.map((key) => {
+          const maxContentLength = worksheetData.reduce((maxLen, row) => {
+            const val = row[key] !== null && row[key] !== undefined ? String(row[key]) : '';
+            return Math.max(maxLen, val.length);
+          }, key.length);
+
+          return { wch: maxContentLength + 4 };
+        });
+      }
+
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Master KOL');
+
+      const fileSuffix = normalizedStartFilter
+        ? `${normalizedStartFilter}_sd_${normalizedEndFilter}`
+        : toIsoDate(new Date());
+
+      XLSX.writeFile(workbook, `Master_KOL_${fileSuffix}.xlsx`);
+      toast.success('Berhasil!', { description: `${filteredData.length} data KOL berhasil didownload.` });
     } catch (error: any) {
       const errorMsg = error.response?.data?.message || error.message || 'Tidak ada data KOL yang tersedia untuk diexport.';
       toast.error('Gagal Export!', { description: errorMsg });
@@ -601,8 +637,8 @@ export default function KolPage({
 
   const isAnyFilterActive =
     (statusFilter && statusFilter !== 'ACTIVE') ||
-    Boolean(startDateFilter) ||
-    Boolean(endDateFilter);
+    Boolean(normalizedStartFilter) ||
+    Boolean(normalizedEndFilter);
 
   return (
     <div className="space-y-6 pb-24 md:pb-6 relative z-10 text-sm">

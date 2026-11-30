@@ -213,7 +213,7 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
               className="font-bold tracking-tight whitespace-nowrap"
               style={{ fontSize: '17px', color: '#0d8a6a', lineHeight: '1.3' }}
             >
-              Login Loka AppSys
+              Login Loka
             </h1>
             <p className="text-[12px] text-gray-400 font-normal leading-relaxed">
               Sugeng Rawuh, silahkan berikan informasi untuk akses aplikasi 👋

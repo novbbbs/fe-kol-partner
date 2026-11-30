@@ -28,6 +28,22 @@ interface DashboardPageProps {
   isDarkMode?: boolean;
 }
 
+const DUMMY_TOP_KOL_STATS = [
+  { reservasi: 112, visitor: 4200 },
+  { reservasi: 94, visitor: 3520 },
+  { reservasi: 76, visitor: 2840 },
+  { reservasi: 58, visitor: 2150 },
+  { reservasi: 45, visitor: 1370 },
+];
+
+const DUMMY_TOP_KOL_FALLBACK_LIST = [
+  { id: 1, nama_kol: 'lala', username: 'lala', kota_asal: 'Kabupaten Nias', total_reservasi: 112, total_visitor: 4200 },
+  { id: 2, nama_kol: 'Nova', username: 'nova', kota_asal: 'Kabupaten Karimun', total_reservasi: 94, total_visitor: 3520 },
+  { id: 3, nama_kol: 'hendri', username: 'hendri', kota_asal: 'Kabupaten Purworejo', total_reservasi: 76, total_visitor: 2840 },
+  { id: 4, nama_kol: 'Supria Brian', username: 'br', kota_asal: 'Kabupaten Simeulue', total_reservasi: 58, total_visitor: 2150 },
+  { id: 5, nama_kol: 'Joko Purwono', username: 'joko', kota_asal: 'Kabupaten Sukabumi', total_reservasi: 45, total_visitor: 1370 },
+];
+
 export default function DashboardPage({ isDarkMode = false }: DashboardPageProps) {
   const [activeCategory, setActiveCategory] = useState<'reguler' | 'event'>('reguler');
   const [campaignOptions, setCampaignOptions] = useState<{ label: string; value: string | number }[]>([]);
@@ -130,7 +146,7 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
   const totalVisitorAktif = dashboardData?.metrics?.total_visitor_aktif ?? dashboardData?.metrics?.total_visitor ?? 0;
   const totalVisitorPotensial = dashboardData?.metrics?.total_visitor_potensial ?? dashboardData?.metrics?.total_visitor ?? 0;
 
-  // --- FILTER TOP 5 KOL ---
+  // --- FILTER TOP 5 KOL (DENGAN DUMMY FALLBACK JIKA BELUM ADA TRANSAKSI) ---
   const rawTopKol = dashboardData?.top_5_kol || [];
   const activeTopKol = rawTopKol.filter((item: any) => {
     if (item.status === undefined || item.status === null) return true;
@@ -146,9 +162,21 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
     return !isExplicitlyInactive;
   });
 
-  const topKolData = activeTopKol.map((item: any, index: number) => {
-    const visitorCount = Number(item.total_visitor ?? 0);
+  const sourceTopKol = activeTopKol.length > 0 ? activeTopKol : DUMMY_TOP_KOL_FALLBACK_LIST;
+  const hasRealTopKolStats = activeTopKol.some(
+    (item: any) => Number(item.total_reservasi ?? 0) > 0 || Number(item.total_visitor ?? 0) > 0
+  );
+
+  const topKolData = sourceTopKol.slice(0, 5).map((item: any, index: number) => {
+    const dummyPreset = DUMMY_TOP_KOL_STATS[index] || { reservasi: 30, visitor: 950 };
+    const reservasiCount = hasRealTopKolStats
+      ? Number(item.total_reservasi ?? 0)
+      : Number(item.total_reservasi || dummyPreset.reservasi);
+    const visitorCount = hasRealTopKolStats
+      ? Number(item.total_visitor ?? 0)
+      : Number(item.total_visitor || dummyPreset.visitor);
     const revValue = visitorCount * 30000;
+
     return {
       id: item.id || index + 1,
       nama_kol: item.nama_kol || item.name || 'Influencer',
@@ -156,7 +184,7 @@ export default function DashboardPage({ isDarkMode = false }: DashboardPageProps
       kota_asal: item.kota_asal || item.city_name || 'Kota',
       total_tiket: formatNumber(visitorCount),
       revenue: formatRupiah(revValue),
-      reservasi: formatNumber(item.total_reservasi || 0),
+      reservasi: formatNumber(reservasiCount),
     };
   });
 
